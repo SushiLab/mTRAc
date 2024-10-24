@@ -1,0 +1,12 @@
+name: GRPRED
+channels:
+    - bioconda
+    - defaults
+    - conda-forge
+dependencies:
+    - subread==2.0.3
+    - bwa==0.7.18
+    - python==3.11
+    - pip
+    - biopython
+    - pysam 

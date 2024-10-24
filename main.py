@@ -1,0 +1,679 @@
+#!/usr/bin/env python
+
+
+# ============================================================================ #
+# motus - a tool for marker gene-based OTU (mOTU) profiling of metagenomes
+#
+# Authors: Hans-Joachim Ruscheweyh (hansr@ethz.ch),
+#          Lilith Feer,
+#          Melanie Stauebli
+#          Anna Sintsova
+#          Shinichi Sunagawa
+#
+# Type "growth_pred" for usage help
+#
+# Copyright (c) ${2024} ${SunagawaLab}.
+#
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <http://www.gnu.org/licenses/>.
+#
+# ============================================================================ #
+
+__author__ = ('Hans-Joachim Ruscheweyh (hansr@ethz.ch), '
+              'Lilith Feer, '
+              'Melanie Staeubli, '
+              'Anna Sintsova, '
+              'Shinichi Sunagawa')
+__version__ = '0.0.1'
+__date__ = '22 October 2024'
+__license__ = "GPL - v3"
+__maintainer__ = "Hans-Joachim Ruscheweyh & Anna Sintsova"
+__tool_name__ = 'growth_pred'
+
+
+
+import logging
+import argparse
+import sys
+import pathlib
+from typing import List, Tuple
+import os
+import gzip
+import pysam
+import Bio.SeqIO.FastaIO as FastaIO
+import Bio.SeqIO.QualityIO as QualityIO
+import subprocess
+
+
+R1IDENTIFIER = '1'
+R2IDENTIFIER = '2'
+SIDENTIFIER = 'S'
+ROOT_DB_FOLDER = pathlib.Path(__file__).resolve().parent.parent.joinpath('data').joinpath('database')
+
+
+
+
+class GpredParameters:
+    _forward_files: List[pathlib.Path] = []
+    _reverse_files: List[pathlib.Path] = []
+    _unpaired_files: List[pathlib.Path] = []
+    _read_files_were_checked: bool = False
+    _alignment_file: pathlib.Path = None
+    _temp_alignment_file: pathlib.Path = None
+    _fcnt_file: pathlib.Path = None
+    _mgs_file: pathlib.Path = None
+    _threads: int = 1
+    _db_genome_file = None
+    _db_gff_file = None
+    _db_map_file = None
+
+
+    def get_mgs_file(self):
+        self._mgs_file.parent.mkdir(exist_ok=True, parents=True)
+        return self._mgs_file
+    def get_featurecounts_file(self):
+        self._fcnt_file.parent.mkdir(exist_ok=True, parents=True)
+        return self._fcnt_file
+
+    def get_gff_file(self):
+        return self._db_gff_file
+    def is_paired_mode(self):
+        if len(self._forward_files) != 0:
+            return True
+        else:
+            return False
+
+    def get_bwa_index(self):
+        return self._db_genome_file
+
+    def yield_paired_read_files(self):
+        for r1_file, r2_file in zip(self._forward_files, self._reverse_files):
+            yield r1_file, r2_file
+
+    def get_singleend_read_files(self):
+        return self._unpaired_files
+    def set_threads(self, threads: int):
+        threads = int(threads)
+        if threads < 1:
+            logging.error('Threads have to be at least 1')
+            shutdown(1)
+        if threads > os.cpu_count():
+            logging.warning('Number of threads exceeds the total number of CPU cores.')
+        self._threads = threads
+
+    def get_threads(self) -> int:
+        return self._threads
+    def get_db_map_file(self):
+        return self._db_map_file
+    def set_db_name(self, db_name: str) -> None:
+        self._db_genome_file = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.fasta')
+        self._db_gff_file = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.gff3')
+        self._db_map_file = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.map')
+        if not self._db_map_file.exists():
+            logging.error(f'Selected database incomplete. File not found: {self._db_map_file}')
+            shutdown(1)
+        if not self._db_gff_file.exists():
+            logging.error(f'Selected database incomplete. File not found: {self._db_gff_file}')
+            shutdown(1)
+        if not self._db_genome_file.exists():
+            logging.error(f'Selected database incomplete. File not found: {self._db_genome_file}')
+            shutdown(1)
+
+
+    def set_alignment_file(self, align_bam_file: pathlib.Path, align_fcnt_file: pathlib.Path, align_mgs_file: pathlib.Path, required_to_exist=True) -> None:
+        self._alignment_file = align_bam_file
+        self._fcnt_file = align_fcnt_file
+        self._mgs_file = align_mgs_file
+        self._temp_alignment_file = pathlib.Path(str(align_bam_file) + '_tmp.bam')
+        if required_to_exist:
+            if not align_bam_file.exists():
+                logging.error(f'Alignment file {align_bam_file} does not exist. Shutting down ...')
+                shutdown(1)
+            if not align_fcnt_file.exists():
+                logging.error(f'Alignment file {align_fcnt_file} does not exist. Shutting down ...')
+                shutdown(1)
+            if not align_mgs_file.exists():
+                logging.error(f'Alignment file {align_mgs_file} does not exist. Shutting down ...')
+                shutdown(1)
+
+        if not str(align_bam_file).endswith('.bam'):
+            logging.error(
+                f'Alignment file {align_bam_file} is/will be a BAM formatted file. Please set file suffix accordingly. Shutting down ...')
+            shutdown(1)
+        if not str(align_fcnt_file).endswith('.fcnt'):
+            logging.error(
+                f'FeatureCounts file {align_fcnt_file} is/will be a fcnt formatted file. Please set file suffix accordingly. Shutting down ...')
+            shutdown(1)
+        if not str(align_mgs_file).endswith('.mgs'):
+            logging.error(
+                f'FeatureCounts file {align_mgs_file} is/will be a fcnt.mgs formatted file. Please set file suffix accordingly. Shutting down ...')
+            shutdown(1)
+
+    def get_read_files(self) -> List[Tuple[pathlib.Path, str]]:
+        read_files = []
+        for (r1_file, r2_file) in zip(self._forward_files, self._reverse_files):  # , strict=True):
+            read_files.append((r1_file, f'/{R1IDENTIFIER}'))
+            read_files.append((r2_file, f'/{R2IDENTIFIER}'))
+        for u_file in self._unpaired_files:
+            read_files.append((u_file, f'/{SIDENTIFIER}'))
+        return read_files
+
+    def get_temporary_alignment_file(self) -> pathlib.Path:
+        self._temp_alignment_file.parent.mkdir(exist_ok=True, parents=True)
+        return self._temp_alignment_file
+
+    def delete_temporary_alignment_file(self) -> None:
+        self._temp_alignment_file.unlink(missing_ok=True)
+
+    def get_alignment_file(self) -> pathlib.Path:
+        self._alignment_file.parent.mkdir(exist_ok=True, parents=True)
+        return self._alignment_file
+
+    def get_first_1000_reads(self, reads_file: pathlib.Path) -> List[Tuple[str, str]]:
+        """ Read the first thousand reads
+        and check if the file endings are correct.
+
+        Params:
+            reads_file: The file with the short read sequencing data
+
+        Returns:
+            A list with the first 1000 reads of the file as tuples of
+                header and sequence
+
+        """
+        # self._forward_files = forward_files
+        # self._reverse_files = reverse_files
+        # self._unpaired_files = unpaired_files
+
+        allowed_file_fq_endings = ['fq.gz', 'fq', 'fastq', 'fastq.gz']
+        allowed_file_fa_endings = ['fa', 'fa.gz', 'fasta', 'fasta.gz', 'fna', 'fna.gz']
+        is_fq = False
+        is_fa = False
+        is_gz = False
+        if str(reads_file).endswith('.gz'):
+            is_gz = True
+        for allowed_file_fa_ending in allowed_file_fa_endings:
+            if str(reads_file).endswith(allowed_file_fa_ending):
+                is_fa = True
+        for allowed_file_fq_ending in allowed_file_fq_endings:
+            if str(reads_file).endswith(allowed_file_fq_ending):
+                is_fq = True
+
+        reads = []
+        if is_gz:
+            of = gzip.open(reads_file, 'rt')
+        else:
+            of = open(reads_file, 'r')
+        if is_fa:
+            for (header, sequence) in FastaIO.SimpleFastaParser(of):
+                if len(reads) >= 1000:
+                    break
+                reads.append((header.strip().split()[0], sequence))
+        elif is_fq:
+            for header, sequence, qual in QualityIO.FastqGeneralIterator(of):
+                if len(reads) >= 1000:
+                    break
+                reads.append((header.strip().split()[0], sequence))
+        else:
+            logging.error(f'Unknown file format: {reads_file}')
+            shutdown(1)
+        of.close()
+        return reads
+
+    def set_read_files(self, forward_files: List[pathlib.Path], reverse_files: List[pathlib.Path],
+                       unpaired_files: List[pathlib.Path], check_files: bool = True) -> None:
+        """ Define set of read files
+        that we should align against the mOTUs
+        database. This step can/will also check
+        if the files exist and to check if foward
+        and reverse read files have the same read
+        headers
+
+        Params:
+            forward_files: A list of pathlike objects
+                which are forward read files. Can be fasta
+                or fastq. Can be gzipped or uncompressed
+            reverse_files: A list of pathlike objects
+                which are reverse read files. Can be fasta
+                or fastq. Can be gzipped or uncompressed
+            unpaired_files: A list of pathlike objects
+                which are unpaired read files. Can be fasta
+                or fastq. Can be gzipped or uncompressed
+        """
+
+        if check_files:
+            files_that_dont_exist = []
+            if len(forward_files + reverse_files + unpaired_files) == 0:
+                logging.error('No input files defined with -f -r or -s. Quitting ...')
+                shutdown(1)
+            for f in forward_files + reverse_files + unpaired_files:
+                if not f.exists():
+                    files_that_dont_exist.append(f)
+            if len(files_that_dont_exist) != 0:
+                logging.error(f'Some read files dont exist: {files_that_dont_exist}')
+                for f in files_that_dont_exist:
+                    logging.error(f'\t{f}')
+                shutdown(1)
+            if len(set(forward_files + reverse_files + unpaired_files)) != len(
+                    forward_files + reverse_files + unpaired_files):
+                logging.error(f'Duplicated read files. Please submit every file only once. Shutting down ...')
+                shutdown(1)
+            if len(forward_files) != len(reverse_files):
+                logging.error('Unequal number of files submitted with -r and -f. Quitting ...')
+                shutdown(1)
+            for (r1_file, r2_file) in zip(forward_files, reverse_files):  # , strict=True):
+                r1_reads = self.get_first_1000_reads(r1_file)
+                r2_reads = self.get_first_1000_reads(r2_file)
+                r1_header = set([r[0] for r in r1_reads])
+                r2_header = set([r[0] for r in r2_reads])
+                if len(r1_header.symmetric_difference(r2_header)) != 0:
+                    logging.error(f'Headers of reads are not identical. Shutting down ...')
+                    logging.error(f'Differing read headers: {r1_header.symmetric_difference(r2_header)}')
+                    logging.error(f'Differing read headers file 1: {r1_file}')
+                    logging.error(f'Differing read headers file 1: {r2_file}')
+                    shutdown(1)
+
+            for u_file in unpaired_files:
+                u_reads = self.get_first_1000_reads(u_file)
+        if len(forward_files) != 0 and len(unpaired_files) != 0:
+            logging.error('Submit either paired end or single-end files. A combination is not valid. Quitting ...')
+            shutdown(1)
+        self._forward_files = forward_files
+        self._reverse_files = reverse_files
+        self._unpaired_files = unpaired_files
+
+
+
+
+
+
+
+
+
+def shutdown(exitcode: int) -> None:
+    """
+    Secure Shutdown
+    Args:
+        exitcode: The exitcode with which mOTU should shutdown.
+
+    Returns:
+        None
+    """
+    logging.info(f'{__tool_name__ } tool shutting down with exitcode {exitcode}')
+    sys.exit(exitcode)
+
+
+def startup() -> None:
+    """
+    A method to group all functions that should be
+    executed during startup of the tool
+    Returns:
+        None
+    """
+    logging.basicConfig(format='%(asctime)s %(levelname)s: %(message)s', level=logging.INFO, datefmt='%Y-%m-%d,%H:%M:%S')
+    logging.info(f'{__tool_name__ } tool starting')
+
+
+
+
+def filter_bam(in_bam_file_handle, bam_file_handle, minlength=45, min_perc_id=97.0, min_qcov=80.0) -> None:
+    """Filter the alignments by alignment length, percent identity
+    and query coverage and writes passing alignments to the output
+    handle.
+
+    Params:
+        in_bam_file_handle: A generator with raw alignments from bwa
+
+        bam_file_handle: A file handle where filtered alignments can
+            be written to
+
+        minlength: The minimal alignment length. default=45
+
+        min_perc_id: The minimal percent identity of the alignment.
+            Ranges between 0.0 and 100.0. default=97.0
+
+        min_qcov: The minimal query coverage of the alignment.
+            Ranges between 0.0 and 100.0. default=80.0
+
+    Return:
+        None
+    """
+    total_records = 0
+    returned_records = 0
+    for record in in_bam_file_handle:
+        total_records += 1
+
+        if record.is_unmapped:
+            continue
+        else:
+            alnlength: int = sum(record.get_cigar_stats()[0][0:3])
+            if alnlength < minlength:
+                continue
+            query_covered_bases: int = sum(record.get_cigar_stats()[0][0:2])
+            query_length: int = record.infer_read_length()
+            mismatches: int = record.get_tag('NM')
+            percid: float = (alnlength - mismatches) / float(alnlength) * 100.0
+            percid: float = round(percid, 2)
+            if min_perc_id > percid:
+                continue
+            qcov: float = (100.0 * query_covered_bases) / float(query_length)
+            if qcov < min_qcov:
+                continue
+            record.set_tag('id', percid, 'f')
+            record.set_tag('qc', qcov, 'f')
+            record.set_tag('al', alnlength, 'i')
+            bam_file_handle.write(record)
+            returned_records += 1
+    return total_records, returned_records
+
+
+def align(gpredparameter: GpredParameters) -> None:
+    """Routine in which reads are aligned against the
+    provided reference. Genes are then quantified
+    using featureCounts and then filtered to represent
+    the 129 genes of interest.
+
+    Params:
+        gpredparameter: Data class with information on
+            read files, databases and parameters
+    """
+
+    logging.info(f'Start align command')
+    temp_bam_file = gpredparameter.get_temporary_alignment_file()
+    temp_bam_file_handle = None
+    logging.info(f'\tStart alignment')
+    if True: # just for debugging so that I can run fcnt without alignment first
+        if gpredparameter.is_paired_mode():
+            for (r1_file, r2_file) in gpredparameter.yield_paired_read_files():
+                bwa_command: str = f'bwa mem -a -t {gpredparameter.get_threads()} {gpredparameter.get_bwa_index()} {r1_file} {r2_file}'
+                logging.info(f'\t\tExecuting: {bwa_command}')
+                process = subprocess.Popen(bwa_command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                in_bam_file_handle = pysam.AlignmentFile(process.stdout, 'rb')
+                if not temp_bam_file_handle:
+                    temp_bam_file_handle = pysam.AlignmentFile(temp_bam_file, "wbu", header=in_bam_file_handle.header.to_dict())
+                total_records, returned_records = filter_bam(in_bam_file_handle, temp_bam_file_handle)
+                process.stdout.close()
+                return_code: int = process.wait()
+                if return_code != 0:
+                    logging.error(f'BWA command failed with return code {return_code}. Quitting ...')
+                    shutdown(1)
+                if returned_records == 0:
+                    logging.error(f'No alignments left after filtering. Using the correct database? Quitting ...')
+                    shutdown(1)
+                if (returned_records * 100.0) / total_records < 50.0:
+                    logging.warn(f'<50% of the alignments make it through the filter. Aligning against the correct database?')
+        else:
+            logging.info('Single-end mode not implemented yet. Quitting ...')
+            shutdown(1)
+
+        temp_bam_file_handle.close()
+        logging.info(f'\tFinished alignment. Start sorting.')
+        pysam.sort('-n', '-m', '4G', '-@', '1', '-o', str(gpredparameter.get_alignment_file()),str(temp_bam_file))
+        temp_bam_file.unlink(missing_ok=True)
+        logging.info(f'\tFinished sorting. Start featureCounts.')
+        if gpredparameter.is_paired_mode():
+            fcnt_command: str = f'featureCounts -O -M --fraction -t gene -a {gpredparameter.get_gff_file()} -o {gpredparameter.get_featurecounts_file()} -F GTF -g locus_tag -p -B --verbose {gpredparameter.get_alignment_file()} --countReadPairs -T {gpredparameter.get_threads()}'
+        else:
+            logging.info('Single-end mode not implemented yet. Quitting ...')
+            shutdown(1)
+
+        logging.info(f'Executing: {fcnt_command}')
+        try:
+            subprocess.check_call(fcnt_command, shell=True)
+        except subprocess.CalledProcessError as e:
+            logging.error('Command {} failed with message:\t{}'.format(e.cmd, e.stderr))
+            shutdown(1)
+
+    logging.info(f'\tFinished featureCounts. Start marker gene extraction.')
+    gene_2_metadata = {}
+    seen_genes = set()
+    with open(gpredparameter.get_db_map_file()) as handle:
+        for line in handle:
+            splits = line.strip().split('\t')
+            genome = splits[0]
+            gene = splits[1]
+            annotation = splits[2]
+            gene_2_metadata[gene] = (genome, annotation)
+    #Geneid	        Chr	        Start	End	    Strand	Length	test.bam
+    #MJ392_00005	CP092639.1	1	    1404	+	    1404	1028.00
+    with open(gpredparameter.get_featurecounts_file()) as fcnt_handle, open(gpredparameter.get_mgs_file(), 'w') as mgs_handle:
+        mgs_handle.write('#GENOME\tANNOTATION\tGENE\tCHROMOSOME\tLENGTH\tCOUNT\n')
+        for line in fcnt_handle:
+            if line.startswith('#'):
+                continue
+            if line.startswith('Geneid'):
+                continue
+            [geneid, chr, start, end, strand, length, count] = line.strip().split('\t')
+            if geneid in gene_2_metadata:
+                seen_genes.add(geneid)
+                (genome, annotation) = gene_2_metadata[geneid]
+                tmp = [genome, annotation, geneid, chr, length, count]
+                tmp = '\t'.join(tmp)
+                mgs_handle.write(f'{tmp}\n')
+    if len(seen_genes) != len(gene_2_metadata):
+        logging.error(f'Not all genes in the database mapping file ({gpredparameter.get_db_map_file()}) have been found in the featureCounts output. Using the wrong gff or map file? Quitting ...')
+        gpredparameter.get_mgs_file().unlink()
+        logging.error('Missing Genes:')
+        for gene in gene_2_metadata.keys():
+            if gene not in seen_genes:
+                logging.error(f'\t\t{gene}')
+        shutdown(1)
+    logging.info(f'\tFinished marker gene extraction.')
+    logging.info(f'Output file: {gpredparameter.get_mgs_file()}')
+    logging.info(f'Finished align command')
+
+
+
+
+
+
+
+
+
+def parse_align():
+    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - TODO
+    Version: {__version__}
+    TODO
+
+    {__tool_name__} predict [options]
+
+    Input options:
+       -f   FILE[ FILE]  input file(s) for reads in forward orientation, fastq(.gz)-formatted
+       -r   FILE[ FILE]  input file(s) for reads in reverse orientation, fastq(.gz)-formatted
+       -s   FILE[ FILE]  input file(s) for unpaired reads, fastq(.gz)-formatted
+       -db  STR          genome database to use. Choices:
+                            - ecoliHS.CP092639.1
+                            - arectalisvpi0990.CP092643.1
+                            - bthetavpi5482.CP092641.1
+                            - eam.CP092643.1.CP092641.1.CP092639.1
+                            
+    Output options:
+       -o   FILE         output file prefix. Will create 2 files:
+                            - prefix.bam
+                            - prefix.fcnt
+                            - prefix.fcnt.mgs
+
+    Algorithm options:
+       -t   INT          number of threads [1]
+          ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
+
+    # Input options
+    parser.add_argument("-f", nargs="+",default=[])  # input files(s) for reads in forward orientation, fastq(.gz)-formatted
+    parser.add_argument("-r", nargs="+",default=[])  # input files(s) for reads in reverse orientation, fastq(.gz)-formatted
+    parser.add_argument("-s", nargs="+", default=[])  # input files(s) for unpaired reads, fastq(.gz)-formatted
+    parser.add_argument("-db", required=True, choices=['ecoliHS.CP092639.1', 'arectalisvpi0990.CP092643.1', 'bthetavpi5482.CP092641.1', 'eam.CP092643.1.CP092641.1.CP092639.1'])  # provide a different database directory
+
+    # Output options
+    parser.add_argument("-o", required=True)  # output file name
+    # parser.add_argument("-b", action="store_true")  # save the result in BAM format
+
+    # ALgorithm options
+    parser.add_argument("-t", type=int, default=1)  # number of threads
+
+    args = parser.parse_args(sys.argv[2:])
+
+    # print usage and exit if no arguments are passed
+    if sys.argv[2:] == []:
+        parser.print_usage()
+        shutdown(1)
+
+    # convert string arguments into Pathlib objects
+    forward_files = [pathlib.Path(el) for el in args.f]
+    reverse_files = [pathlib.Path(el) for el in args.r]
+    unpaired_files = [pathlib.Path(el) for el in args.s]
+
+    # get database
+    db = args.db
+
+    # 1. bam file
+    align_bam_file = pathlib.Path(args.o + '.bam')
+    # 2. fcnt file
+    align_fcnt_file = pathlib.Path(args.o + '.fcnt')
+    align_mgs_file = pathlib.Path(args.o + '.mgs')
+    threads = args.t
+
+    gpredparameters = GpredParameters()
+    gpredparameters.set_read_files(forward_files, reverse_files, unpaired_files, check_files=True)
+    gpredparameters.set_alignment_file(align_bam_file, align_fcnt_file, align_mgs_file, required_to_exist=False)
+    gpredparameters.set_threads(threads)
+    gpredparameters.set_db_name(db)
+    align(gpredparameters)
+
+
+
+
+def parse_predict():
+    x = 0
+    logging.error('UNIMPLEMENTED')
+    shutdown(1)
+
+def parse_merge():
+    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - TODO
+        Version: {__version__}
+        TODO
+
+        {__tool_name__} merge [options]
+
+        Input options:
+           -f   FILE[ FILE]  input files for merging. Have to be at least 2 output files
+                             ([prefix].mgs) of predict step from two different runs against
+                             the same database
+
+        Output options:
+           -o   FILE         output file
+
+              ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
+
+    # Input options
+    parser.add_argument("-f", nargs="+",default=[], required=True)
+
+    # Output options
+    parser.add_argument("-o", required=True)  # output file name
+
+
+
+    args = parser.parse_args(sys.argv[2:])
+
+    # print usage and exit if no arguments are passed
+    if sys.argv[2:] == []:
+        parser.print_usage()
+        shutdown(1)
+
+
+    input_files = [pathlib.Path(el) for el in args.f]
+    output_file = pathlib.Path(args.o)
+
+    if len(input_files) < 2:
+        logging.error('At least 2 input files have to be submitted. Quitting...')
+        shutdown(1)
+
+    logging.info(f'Starting merge routine. Merging {len(input_files)} into one')
+    sample_2_data = {}
+    gene_entries = set()
+    for input_file in sorted(input_files):
+        #logging.info(f'Reading: {input_file}')
+        samplename = str(input_file).split('/')[-1].rsplit('.')[0]
+        count_data = {}
+        with open(input_file) as handle:
+            handle.readline()
+            for line in handle:
+                [GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH, COUNT] = line.strip().split('\t')
+                gene_entries.add((GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH))
+                count_data[(GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH)] = COUNT
+        sample_2_data[samplename] = count_data
+
+    with open(output_file, 'w') as handle:
+        tmp = ['#GENOME', 'ANNOTATION', 'GENE', 'CHROMOSOME', 'LENGTH']
+        sorted_samples = sorted(sample_2_data.keys())
+        for sample in sorted_samples:
+            tmp.append(sample)
+        tmp = '\t'.join(tmp)
+        handle.write(f'{tmp}\n')
+        for (GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH) in sorted(list(gene_entries)):
+            tmp = [GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH]
+            for sample in sorted_samples:
+                count = sample_2_data[sample][(GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH)]
+                tmp.append(str(int(float(count))))
+            tmp = '\t'.join(tmp)
+            handle.write(f'{tmp}\n')
+    logging.info(f'Finished merge routine. Output file: {output_file.resolve()}')
+
+
+
+
+
+
+class CapitalisedHelpFormatter(argparse.HelpFormatter):
+    def add_usage(self, usage, actions, groups, prefix=None):
+        if prefix is None:
+            prefix = ''
+        return super(CapitalisedHelpFormatter, self).add_usage(usage, actions, groups, prefix)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - TODO
+    Version: {__version__}
+    TODO
+
+    {__tool_name__} <command> [options]
+
+        -- General
+              align     Align reads against database and quantify
+                        marker gene abundances
+
+              predict   TODO
+              
+              merge     Merge multiple marker gene abundances
+                        into a single file
+
+
+        Type {__tool_name__} <command> to print the help menu for a specific command
+        ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
+
+    parser.add_argument('command',
+                        choices=["align", "predict", "merge"])
+
+    args: argparse.Namespace = parser.parse_args(sys.argv[1:2])
+    startup()
+    if args.command == 'align':
+        parse_align()
+    elif args.command == 'predict':
+        parse_predict()
+    elif args.command == 'merge':
+        parse_merge()
+    else:
+        parser.print_usage()
+        print(f'Unrecognized command {args}')
+        shutdown(1)
+    shutdown(0)
