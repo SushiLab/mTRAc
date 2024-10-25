@@ -2,7 +2,6 @@
 
 
 # ============================================================================ #
-# motus - a tool for marker gene-based OTU (mOTU) profiling of metagenomes
 #
 # Authors: Hans-Joachim Ruscheweyh (hansr@ethz.ch),
 #          Lilith Feer,
@@ -12,7 +11,7 @@
 #
 # Type "growth_pred" for usage help
 #
-# Copyright (c) ${2024} ${SunagawaLab}.
+# Copyright (c) 2024 SunagawaLab.
 #
 #
 # This program is free software: you can redistribute it and/or modify
@@ -54,12 +53,43 @@ import pysam
 import Bio.SeqIO.FastaIO as FastaIO
 import Bio.SeqIO.QualityIO as QualityIO
 import subprocess
+import shutil
 
 
 R1IDENTIFIER = '1'
 R2IDENTIFIER = '2'
 SIDENTIFIER = 'S'
-ROOT_DB_FOLDER = pathlib.Path(__file__).resolve().parent.parent.joinpath('data').joinpath('database')
+ROOT_DB_FOLDER = pathlib.Path(__file__).resolve().parent.joinpath('databases')
+
+
+
+def detect_databases():
+    '''Searches through the default database
+    location and detects databases based on
+    their files. A database is detected as
+    present if the folder in the
+    databases folder contains 3 files named
+    the following:
+    databases/[name]/[name].fasta.gz
+    databases/[name]/[name].gff3.gz
+    databases/[name]/[name].map.gz
+
+    :return:
+    '''
+    db_folders = [str(db).split('/')[-2] for db in ROOT_DB_FOLDER.glob('*/*fasta.gz')]
+    valid_dbs = []
+    for db_folder in db_folders:
+        fastagz_file = ROOT_DB_FOLDER.joinpath(db_folder).joinpath(db_folder + '.fasta.gz')
+        gff3gz_file = ROOT_DB_FOLDER.joinpath(db_folder).joinpath(db_folder + '.gff3.gz')
+        mapgz_file = ROOT_DB_FOLDER.joinpath(db_folder).joinpath(db_folder + '.map.gz')
+
+
+        if fastagz_file.exists() and gff3gz_file.exists() and mapgz_file.exists():
+            valid_dbs.append(db_folder)
+
+    return valid_dbs
+
+DATABASES = detect_databases()
 
 
 
@@ -117,9 +147,37 @@ class GpredParameters:
     def get_db_map_file(self):
         return self._db_map_file
     def set_db_name(self, db_name: str) -> None:
-        self._db_genome_file = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.fasta')
-        self._db_gff_file = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.gff3')
-        self._db_map_file = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.map')
+
+        if db_name not in DATABASES:
+            logging.error(f'Unknown database: {db_name}. Quitting ...')
+            shutdown(1)
+        marker_db_prepapred = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.prepared')
+        fastafile_gz = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.fasta.gz')
+        fastafile = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.fasta')
+        mapfile_gz = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.map.gz')
+        mapfile = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.map')
+        gff3file_gz = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.gff3.gz')
+        gff3file = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.gff3')
+
+
+        if not marker_db_prepapred.exists():
+            logging.info(f'Database {db_name} exists but is not built yet. Start building: ')
+            for fgz, f in [(fastafile_gz, fastafile), (mapfile_gz, mapfile), (gff3file_gz, gff3file)]:
+                with gzip.open(fgz, 'rb') as f_in:
+                    with open(f, 'wb') as f_out:
+                        shutil.copyfileobj(f_in, f_out)
+
+            try:
+                subprocess.check_call(f'bwa index {fastafile}', shell=True)
+            except subprocess.CalledProcessError as e:
+                logging.error('Command {} failed with message:\t{}'.format(e.cmd, e.stderr))
+                shutdown(1)
+            marker_db_prepapred.touch()
+
+
+        self._db_genome_file = fastafile
+        self._db_gff_file = gff3file
+        self._db_map_file = mapfile
         if not self._db_map_file.exists():
             logging.error(f'Selected database incomplete. File not found: {self._db_map_file}')
             shutdown(1)
@@ -234,7 +292,7 @@ class GpredParameters:
     def set_read_files(self, forward_files: List[pathlib.Path], reverse_files: List[pathlib.Path],
                        unpaired_files: List[pathlib.Path], check_files: bool = True) -> None:
         """ Define set of read files
-        that we should align against the mOTUs
+        that we should align against the
         database. This step can/will also check
         if the files exist and to check if foward
         and reverse read files have the same read
@@ -419,7 +477,24 @@ def align(gpredparameter: GpredParameters) -> None:
 
         temp_bam_file_handle.close()
         logging.info(f'\tFinished alignment. Start sorting.')
-        pysam.sort('-n', '-m', '4G', '-@', '1', '-o', str(gpredparameter.get_alignment_file()),str(temp_bam_file))
+        maxmem = 8000
+        maxsort_threads = 8
+        sort_threads = 1
+        sort_mem_per_thread = 8000
+        if gpredparameter.get_threads() > maxsort_threads:
+            sort_threads = maxsort_threads
+            sort_mem_per_thread = int(maxmem/sort_threads)
+        elif gpredparameter.get_threads() > 1:
+            sort_threads = gpredparameter.get_threads()
+            sort_mem_per_thread = int(maxmem / sort_threads)
+        else:
+            sort_threads = 1
+            sort_mem_per_thread = 8000
+        #print(f'sort_threads={sort_threads}, mem={sort_mem_per_thread}')
+
+
+
+        pysam.sort('-n', '-m', str(sort_mem_per_thread) + 'M', '-@', str(sort_threads), '-o', str(gpredparameter.get_alignment_file()),str(temp_bam_file))
         temp_bam_file.unlink(missing_ok=True)
         logging.info(f'\tFinished sorting. Start featureCounts.')
         if gpredparameter.is_paired_mode():
@@ -482,6 +557,10 @@ def align(gpredparameter: GpredParameters) -> None:
 
 
 def parse_align():
+
+
+
+    db_str = '\n'.join(['\t\t\t - ' + db for db in DATABASES])
     parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - TODO
     Version: {__version__}
     TODO
@@ -491,12 +570,8 @@ def parse_align():
     Input options:
        -f   FILE[ FILE]  input file(s) for reads in forward orientation, fastq(.gz)-formatted
        -r   FILE[ FILE]  input file(s) for reads in reverse orientation, fastq(.gz)-formatted
-       -s   FILE[ FILE]  input file(s) for unpaired reads, fastq(.gz)-formatted
        -db  STR          genome database to use. Choices:
-                            - ecoliHS.CP092639.1
-                            - arectalisvpi0990.CP092643.1
-                            - bthetavpi5482.CP092641.1
-                            - eam.CP092643.1.CP092641.1.CP092639.1
+    {db_str}
                             
     Output options:
        -o   FILE         output file prefix. Will create 2 files:
@@ -512,33 +587,21 @@ def parse_align():
     parser.add_argument("-f", nargs="+",default=[])  # input files(s) for reads in forward orientation, fastq(.gz)-formatted
     parser.add_argument("-r", nargs="+",default=[])  # input files(s) for reads in reverse orientation, fastq(.gz)-formatted
     parser.add_argument("-s", nargs="+", default=[])  # input files(s) for unpaired reads, fastq(.gz)-formatted
-    parser.add_argument("-db", required=True, choices=['ecoliHS.CP092639.1', 'arectalisvpi0990.CP092643.1', 'bthetavpi5482.CP092641.1', 'eam.CP092643.1.CP092641.1.CP092639.1'])  # provide a different database directory
-
-    # Output options
+    parser.add_argument("-db", required=True, choices=DATABASES)  # database
     parser.add_argument("-o", required=True)  # output file name
-    # parser.add_argument("-b", action="store_true")  # save the result in BAM format
-
-    # ALgorithm options
     parser.add_argument("-t", type=int, default=1)  # number of threads
 
     args = parser.parse_args(sys.argv[2:])
-
-    # print usage and exit if no arguments are passed
     if sys.argv[2:] == []:
         parser.print_usage()
         shutdown(1)
 
-    # convert string arguments into Pathlib objects
+
     forward_files = [pathlib.Path(el) for el in args.f]
     reverse_files = [pathlib.Path(el) for el in args.r]
     unpaired_files = [pathlib.Path(el) for el in args.s]
-
-    # get database
     db = args.db
-
-    # 1. bam file
     align_bam_file = pathlib.Path(args.o + '.bam')
-    # 2. fcnt file
     align_fcnt_file = pathlib.Path(args.o + '.fcnt')
     align_mgs_file = pathlib.Path(args.o + '.mgs')
     threads = args.t
@@ -549,8 +612,6 @@ def parse_align():
     gpredparameters.set_threads(threads)
     gpredparameters.set_db_name(db)
     align(gpredparameters)
-
-
 
 
 def parse_predict():
