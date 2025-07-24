@@ -46,7 +46,7 @@ import logging
 import argparse
 import sys
 import pathlib
-from typing import List, Tuple
+from typing import List, Tuple, Dict
 import os
 import gzip
 import pysam
@@ -54,7 +54,13 @@ import Bio.SeqIO.FastaIO as FastaIO
 import Bio.SeqIO.QualityIO as QualityIO
 import subprocess
 import shutil
-
+import pyrodigal
+import pyhmmer
+from pyhmmer.easel import SequenceFile
+from pyhmmer.plan7 import HMMFile
+import tempfile
+from fetchmgs import fetchmgs
+import collections
 
 R1IDENTIFIER = '1'
 R2IDENTIFIER = '2'
@@ -90,8 +96,9 @@ def detect_databases():
     return valid_dbs
 
 DATABASES = detect_databases()
-
-
+TIGRFAM_HMM = ROOT_DB_FOLDER.joinpath('hmm/tigrfam.hmm')
+PFAM_HMM = ROOT_DB_FOLDER.joinpath('hmm/Pfam-A.hmm')
+MG129_file = ROOT_DB_FOLDER.joinpath('hmm/129MGs')
 
 
 class GpredParameters:
@@ -565,7 +572,7 @@ def parse_align():
     Version: {__version__}
     TODO
 
-    {__tool_name__} predict [options]
+    {__tool_name__} align [options]
 
     Input options:
        -f   FILE[ FILE]  input file(s) for reads in forward orientation, fastq(.gz)-formatted
@@ -574,7 +581,7 @@ def parse_align():
     {db_str}
                             
     Output options:
-       -o   FILE         output file prefix. Will create 2 files:
+       -o   FILE         output file prefix. Will create 3 files:
                             - prefix.bam
                             - prefix.fcnt
                             - prefix.fcnt.mgs
@@ -614,9 +621,196 @@ def parse_align():
     align(gpredparameters)
 
 
+def predict_genes(genome_file: pathlib.Path, tmp_gff_file: pathlib.Path, tmp_faa_file: pathlib.Path):
+
+
+    scaffold_2_sequence = {}
+    if is_gzipped(genome_file):
+        infile = gzip.open(genome_file, 'rt')
+    else:
+        infile = open(genome_file, 'r')
+    for (header, sequence) in FastaIO.SimpleFastaParser(infile):
+        header = header.split()[0]
+        scaffold_2_sequence[header] = sequence
+
+    gene_finder = pyrodigal.GeneFinder(meta=False, closed=True, mask=True)
+    training_info = gene_finder.train(*(seq for seq in scaffold_2_sequence.values()))
+    infile.close()
+    tmp_gff_file2_handle = tempfile.NamedTemporaryFile(delete=False)
+    tmp_gff_file2 = tmp_gff_file2_handle.name
+    tmp_gff_file2_handle.close()
+    with open(tmp_gff_file2, 'w') as fi, open(tmp_faa_file, 'w') as fo:
+        for header, sequence in scaffold_2_sequence.items():
+            genes = gene_finder.find_genes(sequence)
+            genes.write_gff(fi, sequence_id=header)
+            genes.write_translations(fo, sequence_id=header)
+    gene_2_genome = {}
+    with open(tmp_gff_file2, 'r') as inhandle, open(tmp_gff_file, 'w') as outhandle:
+        for line in inhandle:
+            if line.startswith('#'):
+                outhandle.write(line)
+            else:
+                #CP092643.1      pyrodigal_v3.6.3        CDS     13      1362    172.0   +       0       ID=CP092643.1_1;partial=00;start_type=ATG;rbs_motif=GGA/GAG/AGG;rbs_spacer=5-10bp;gc_cont=0.438;conf=100.00;score=171.98;cscore=170.45;sscore=1.53;rscore=-1.64;uscore=-0.01;tscore=3.18;
+                [genome, tool, cds, start, end, score, strand, number, rest] = line.strip().split('\t')
+                feature_id = rest.split(';')[0].split('=')[1]
+                gene_2_genome[feature_id] = genome
+                rest = rest + 'locus_tag=' + feature_id + ';'
+                cds_line = '\t'.join([genome, tool, cds, start, end, score, strand, number, rest])
+                outhandle.write(f'{cds_line}\n')
+                gene_line = '\t'.join([genome, tool, 'gene', start, end, score, strand, number, rest])
+                outhandle.write(f'{gene_line}\n')
+    return gene_2_genome
+
+def extract_mgs(tmp_faa_file: pathlib.Path):
+    #top_level_tmp_folder = pathlib.Path('predict_data/hmm_stuff/')
+    # tigrfam + pfam
+    alphabet = pyhmmer.easel.Alphabet.amino()
+    with SequenceFile(str(tmp_faa_file), digital=True, alphabet=alphabet) as seq_file:
+        sequences = seq_file.read_block()
+
+
+    gene_hmmhits = collections.defaultdict(list)
+    for (f, cutoff) in [(TIGRFAM_HMM, 'noise'), (PFAM_HMM, 'gathering')]:
+        with HMMFile(f) as hmm_file:
+            for hmm_query_hits in pyhmmer.hmmsearch(hmm_file, sequences, bit_cutoffs='noise', cpus=1):
+                hmm_id = hmm_query_hits.query.accession.decode()
+                if hmm_id.startswith('PF'):
+                    hmm_id = hmm_id.rsplit('.', 1)[0]
+                for hmm_query_hit in hmm_query_hits.reported:
+                    aa_identifier = hmm_query_hit.name.decode()
+                    bitscore = hmm_query_hit.score
+                    gene_hmmhits[aa_identifier].append((hmm_id, bitscore))
+
+
+    # 40MGs
+    fmg_output_folder = pathlib.Path(tempfile.mkdtemp())
+    fetchmgs.extraction_genes([tmp_faa_file], [None], fmg_output_folder, 1, True, False)
+    scores_file = fmg_output_folder.joinpath(str(tmp_faa_file).split('/')[-1] + '.fetchMGs.scores')
+    with open(scores_file, 'r') as inhandle:
+        inhandle.readline()
+        ##protein_sequence_id    HMM bit score   COG
+        for line in inhandle:
+            [aa_identifier, bitscore, cog] = line.strip().split('\t')
+            gene_hmmhits[aa_identifier].append((cog, float(bitscore)))
+
+    # summarise
+    all_129_mgs = set()
+    with open(MG129_file) as handle:
+        for line in handle:
+            all_129_mgs.add(line.strip())
+    gene_2_best_hit = {}
+    for aa_identifier, hits in gene_hmmhits.items():
+        hits2 = []
+        for (target, bitscore) in hits:
+            if target in all_129_mgs:
+                hits2.append((target, bitscore, 'yes'))
+        if len(hits2) == 0:
+            continue
+        elif len(hits2) == 1:
+            gene_2_best_hit[aa_identifier] = hits2[0]
+        else:
+            sorted_hits = sorted(hits2, key=lambda x: x[1], reverse=True)
+            gene_2_best_hit[aa_identifier] = sorted_hits[0]
+    annotation_2_hits = collections.defaultdict(list)
+    for aa_identifier, (annotation, bitscore, _) in gene_2_best_hit.items():
+        annotation_2_hits[annotation].append((aa_identifier, bitscore))
+    annotation_2_best_hit = {}
+    for annotation, hits in annotation_2_hits.items():
+        if len(hits) == 0:
+            continue
+        elif len(hits) == 1:
+            annotation_2_best_hit[annotation] = hits[0]
+        else:
+            sorted_hits = sorted(hits, key=lambda x: x[1], reverse=True)
+            annotation_2_best_hit[annotation] = sorted_hits[0]
+
+    return annotation_2_best_hit
+
+
+
+
+
+
+
 def parse_predict():
     x = 0
     logging.error('UNIMPLEMENTED')
+    shutdown(1)
+
+def is_gzipped(filename):
+    with open(filename, 'rb') as f:
+        magic = f.read(2)
+    return magic == b'\x1f\x8b'
+
+def parse_extract():
+
+    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - TODO
+        Version: {__version__}
+        TODO
+
+        {__tool_name__} extract [options]
+
+        Input options:
+           -f   FILE[ FILE]  input genome file. Can be gzipped
+           -db  STR          Name of Database - new database will be stored in default database 
+                             folder.
+                             
+              ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
+
+    # Input options
+    parser.add_argument("-f",default=None, required=True)  # input files(s) for reads in forward orientation, fastq(.gz)-formatted
+    parser.add_argument("-db", required=True, default=None)  # database
+
+
+    args = parser.parse_args(sys.argv[2:])
+    if sys.argv[2:] == []:
+        parser.print_usage()
+        shutdown(1)
+
+    genome_file = pathlib.Path(args.f)
+    databasename = args.db
+    fd, tmp_gff_file = tempfile.mkstemp()
+    os.close(fd)
+    fd, tmp_faa_file = tempfile.mkstemp()
+    os.close(fd)
+
+
+    logging.info('Calling genes')
+    gene_2_genome = predict_genes(genome_file, tmp_gff_file, tmp_faa_file)
+
+
+    logging.info('Extracting markergenes')
+    mg_2_gene = extract_mgs(tmp_faa_file)
+    logging.info(f'Found {len(mg_2_gene)} / 129 markergenes')
+
+
+    logging.info(f'Writing new database to {ROOT_DB_FOLDER}')
+    dbfolder = pathlib.Path(ROOT_DB_FOLDER).joinpath(databasename)
+    dbfolder.mkdir(parents=True, exist_ok=True)
+    dest_genome_file = dbfolder.joinpath(f'{databasename}.fasta.gz')
+    dest_map_file = dbfolder.joinpath(f'{databasename}.map.gz')
+    dest_gff_file = dbfolder.joinpath(f'{databasename}.gff3.gz')
+
+    # writing output files
+    with open(tmp_gff_file, 'r') as inhandle, gzip.open(dest_gff_file, 'wt') as outhandle:
+        for line in inhandle:
+            outhandle.write(line)
+
+    # genome file
+    if is_gzipped(genome_file):
+        fh = gzip.open(genome_file, 'rt')
+    else:
+        fh = open(genome_file, 'r')
+    with gzip.open(dest_genome_file, 'wt') as outhandle:
+        for (header, sequence) in FastaIO.SimpleFastaParser(fh):
+            header = header.split()[0]
+            outhandle.write(f'>{header}\n{sequence}\n')
+    fh.close()
+    with gzip.open(dest_map_file, 'wt') as outhandle:
+        for mg, (gene, bitscore) in mg_2_gene.items():
+            genome = gene_2_genome[gene]
+            outhandle.write(f'{genome}\t{gene}\t{mg}\t{int(bitscore)}\n')
+
     shutdown(1)
 
 def parse_merge():
@@ -710,6 +904,8 @@ if __name__ == '__main__':
     {__tool_name__} <command> [options]
 
         -- General
+              extract   Extract marker genes from a genome
+              
               align     Align reads against database and quantify
                         marker gene abundances
 
@@ -723,7 +919,7 @@ if __name__ == '__main__':
         ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
 
     parser.add_argument('command',
-                        choices=["align", "predict", "merge"])
+                        choices=["align", "predict", "merge", 'extract'])
 
     args: argparse.Namespace = parser.parse_args(sys.argv[1:2])
     startup()
@@ -731,6 +927,8 @@ if __name__ == '__main__':
         parse_align()
     elif args.command == 'predict':
         parse_predict()
+    elif args.command == 'extract':
+        parse_extract()
     elif args.command == 'merge':
         parse_merge()
     else:
