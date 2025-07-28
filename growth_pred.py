@@ -11,7 +11,7 @@
 #
 # Type "growth_pred" for usage help
 #
-# Copyright (c) 2024 SunagawaLab.
+# Copyright (c) 2025 SunagawaLab.
 #
 #
 # This program is free software: you can redistribute it and/or modify
@@ -34,8 +34,8 @@ __author__ = ('Hans-Joachim Ruscheweyh (hansr@ethz.ch), '
               'Melanie Staeubli, '
               'Anna Sintsova, '
               'Shinichi Sunagawa')
-__version__ = '0.0.1'
-__date__ = '22 October 2024'
+__version__ = '0.0.2'
+__date__ = '28 July 2025'
 __license__ = "GPL - v3"
 __maintainer__ = "Hans-Joachim Ruscheweyh & Anna Sintsova"
 __tool_name__ = 'growth_pred'
