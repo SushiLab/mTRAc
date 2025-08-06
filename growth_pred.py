@@ -5,7 +5,7 @@
 #
 # Authors: Hans-Joachim Ruscheweyh (hansr@ethz.ch),
 #          Lilith Feer,
-#          Melanie Stauebli
+#          Melanie Staeubli
 #          Anna Sintsova
 #          Shinichi Sunagawa
 #
@@ -40,13 +40,12 @@ __license__ = "GPL - v3"
 __maintainer__ = "Hans-Joachim Ruscheweyh & Anna Sintsova"
 __tool_name__ = 'growth_pred'
 
-
-
+import csv
 import logging
 import argparse
 import sys
 import pathlib
-from typing import List, Tuple, Dict
+from typing import List, Tuple, Dict, Union
 import os
 import gzip
 import pysam
@@ -61,6 +60,12 @@ from pyhmmer.plan7 import HMMFile
 import tempfile
 from fetchmgs import fetchmgs
 import collections
+import numpy as np
+import pickle
+import pandas as pd
+from pathlib import Path
+from skbio.stats import composition
+
 
 R1IDENTIFIER = '1'
 R2IDENTIFIER = '2'
@@ -99,6 +104,9 @@ DATABASES = detect_databases()
 TIGRFAM_HMM = ROOT_DB_FOLDER.joinpath('hmm/tigrfam.hmm')
 PFAM_HMM = ROOT_DB_FOLDER.joinpath('hmm/Pfam-A.hmm')
 MG129_file = ROOT_DB_FOLDER.joinpath('hmm/129MGs')
+
+TPM_MODEL_FILE = ROOT_DB_FOLDER.joinpath('models/25-07-29TPM_KNN_3comp_9neighbors_euclidean_distance.pkl')
+MG_MODEL_FILE = ROOT_DB_FOLDER.joinpath('models/25-07-29MG_KNN_3comp_9neighbors_euclidean_distance.pkl')
 
 
 class GpredParameters:
@@ -727,15 +735,204 @@ def extract_mgs(tmp_faa_file: pathlib.Path):
     return annotation_2_best_hit
 
 
+def normalize_counts(df: pd.DataFrame, marker_gene_length_col: str = 'gene_length_bases',
+                     method: str = 'log_tpm') -> pd.DataFrame:
+    '''
+    df:: count_data produced by load_mg_count_data. This df already should have 'marker_gene_length_col'. Assumes the indes are mg ids.
+    tpm is rpk normalized by depth and scaled to 1e6
+    options raw, rpk, tpm, log_tpm, clr
+
+    '''
+
+    motus_mgs = ['COG0012', 'COG0016', 'COG0018', 'COG0172', 'COG0215',
+                 'COG0495', 'COG0525', 'COG0533', 'COG0541', 'COG0552']
+
+    if method == 'raw':
+        return df
+    if marker_gene_length_col not in df.columns:
+        raise ValueError(f"Missing column {marker_gene_length_col} from count dataframe")
+    rpk = df.copy()
+    gene_length = rpk.pop(marker_gene_length_col)
+    counts_rpk = rpk.div((gene_length / 1000), axis=0)
+    if method == "rpk":
+        return counts_rpk
+    if method == 'mg':
+        counts_motus = counts_rpk.T
+        counts_motus['mgmed'] = counts_motus[motus_mgs].median(axis=1)
+        counts_motus = counts_motus.div(counts_motus['mgmed'], axis=0).drop(columns=['mgmed']).T
+        return np.log2(counts_motus + 0.5)
+    counts_tpm = counts_rpk / counts_rpk.sum() * 1e6
+    if method == "tpm":
+        return counts_tpm
+    if method == 'log_tpm':
+        return np.log2(counts_tpm + 0.5)
+    elif method == 'clr':
+        counts_tpm_nz = composition.multi_replace(
+            counts_tpm.transpose().to_numpy())  # multi_replace or multiplicative_replacement
+        counts_clr = pd.DataFrame(composition.clr(counts_tpm_nz).transpose(),
+                                  columns=counts_tpm.columns, index=counts_tpm.index)
+        return counts_clr
+
+    raise ValueError("Unknown transfromation method")
 
 
+def load_model(pkl_file: Union[str, Path]) -> Tuple[object, list]:
+    """Load pickled model and feature names."""
+    if pkl_file is None:
+        raise ValueError("Model file path is required")
+    pkl_file = Path(pkl_file)
+    if not pkl_file.exists():
+        raise FileNotFoundError(f"Model file not found: {pkl_file}")
+    try:
+        with open(pkl_file, 'rb') as f:
+            model_data = pickle.load(f)
+        if not isinstance(model_data, dict):
+            raise ValueError("Model file must contain a dictionary")
+        required_keys = ['model', 'feature_names']
+        missing_keys = [key for key in required_keys if key not in model_data]
+        if missing_keys:
+            raise ValueError(f"Model file missing required keys: {missing_keys}")
+        return model_data['model'], model_data['feature_names']
+    except Exception as e:
+        raise RuntimeError(f"Failed to load model from {pkl_file}: {str(e)}")
+
+
+def predict_growth_state(
+        mg_counts: Union[pd.DataFrame, str, Path],
+        model_pkl: Union[str, Path],
+        output_file: Union[str, Path] = None,
+        norm_method: str = 'log_tpm',
+        cutoff: float = 0.5,
+        sep: str = ','
+) -> pd.DataFrame:
+    """
+    Predict growth state from marker gene counts.
+
+    Returns DataFrame with probability estimates and binary classifications.
+    """
+    # Input validation
+    if not 0 <= cutoff <= 1:
+        raise ValueError("Cutoff must be between 0 and 1")
+
+    # Load model
+    model, expected_features = load_model(model_pkl)
+
+    # Load data if needed
+    if isinstance(mg_counts, (str, Path)):
+        mg_counts = pd.read_table(mg_counts, sep=sep, index_col=0)
+
+    # Process data
+    # Ensure feature alignment
+    missing_features = set(expected_features) - set(mg_counts.index)
+    if missing_features:
+        logging.info(f"Warning: Missing features found, will impute with median values: {missing_features}")
+        median_values = mg_counts.median(axis=0)
+        # Calculate median from existing features for each sample
+        for feature in missing_features:
+            mg_counts.loc[feature] = median_values
+
+    mg_norm = normalize_counts(mg_counts, method=norm_method).T
+    mg_norm = mg_norm[expected_features]
+    # Make predictions
+    scores = model.predict_proba(mg_norm)[:, 1]
+    predictions = (scores >= cutoff)
+    # Format results
+    results = pd.DataFrame({
+        'Probability estimate': np.round(scores, decimals=2),
+        'Classification': predictions
+    }, index=mg_norm.index)
+
+    results['Classification'] = results['Classification'].map({
+        True: 'Growth',
+        False: 'No growth'
+    })
+    if output_file:
+        results.to_csv(output_file)
+    return results
 
 
 
 def parse_predict():
-    x = 0
-    logging.error('UNIMPLEMENTED')
-    shutdown(1)
+    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - TODO
+        Version: {__version__}
+        TODO
+
+        {__tool_name__} predict [options]
+
+        Input options:
+           -i   FILE        Input CSV file with count(s) produced by extract/merge functions.
+
+        Output options:   
+           -o  STR          Output prefix
+        
+        Algorithm options:
+           -m  STR          Normalisation method. Can be either MG or TPM. Default=MG
+
+              ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
+
+    # Input options
+    parser.add_argument("-i", default=None,required=True)
+    parser.add_argument("-m", required=False, default='MG', choices=['MG', 'TPM'])
+    parser.add_argument("-o", required=True)
+
+    args = parser.parse_args(sys.argv[2:])
+    if sys.argv[2:] == []:
+        parser.print_usage()
+        shutdown(1)
+
+
+
+    norm = args.m
+    counts_file = args.i
+    output_file = args.o
+    logging.info(f'Parameters:')
+    logging.info(f'\tInput file: {counts_file}')
+    logging.info(f'\tOutput prefix: {counts_file}')
+    logging.info(f'\tNormalising method: {norm}')
+    if norm == 'MG':
+        model_file = MG_MODEL_FILE
+    elif norm == 'TPM':
+        model_file = TPM_MODEL_FILE
+    else:
+        raise ValueError('Unknown norm')
+
+    genome_2_counts = collections.defaultdict(list)
+    samples = None
+    with open(counts_file, 'r') as handle:
+        for entry in csv.DictReader(handle, delimiter='\t'):
+            genome = entry.pop('#GENOME')
+            annotation = entry.pop('ANNOTATION')
+            length = entry.pop('LENGTH')
+            entry.pop('GENE')
+            entry.pop('CHROMOSOME')
+            genome_2_counts[genome].append((annotation, length, entry))
+            samples = entry.keys()
+
+    samples = sorted(list(samples))
+    logging.info(f'Found abundances for {len(samples)} samples in {len(genome_2_counts)} genomes')
+    for genome, counts in genome_2_counts.items():
+        logging.info(f'\tProcessing genome: {genome}')
+        tmp = tempfile.NamedTemporaryFile(mode='w', suffix='.csv', delete=False, newline='')
+        tmp_str = ['marker_gene_id', 'gene_length_bases'] + samples
+        tmp_str = ','.join(tmp_str)
+        tmp.write(f'{tmp_str}\n')
+
+        for annotation, length, entry in counts:
+            tmp_str = [annotation, length]
+            for sample in samples:
+                val = entry[sample]
+                if val == '0': #TODO, this is a hack so that normalising doesnt produce NaN
+                    val = '1'
+                tmp_str.append(val)
+            tmp_str = ','.join(tmp_str)
+            tmp.write(f'{tmp_str}\n')
+
+        fname = tmp.name
+        tmp.close()
+        genome_of = output_file + '.' + genome + '.csv'
+        results = predict_growth_state(fname, model_file, output_file = genome_of)
+        logging.info(f'\tFinished processing genome {genome}. Results written to {genome_of}')
+
 
 def is_gzipped(filename):
     with open(filename, 'rb') as f:
@@ -909,7 +1106,7 @@ if __name__ == '__main__':
               align     Align reads against database and quantify
                         marker gene abundances
 
-              predict   TODO
+              predict   Predict
               
               merge     Merge multiple marker gene abundances
                         into a single file

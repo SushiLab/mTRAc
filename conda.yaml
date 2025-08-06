@@ -1,12 +1,15 @@
 name: GRPRED
-channels:
-    - bioconda
-    - defaults
-    - conda-forge
 dependencies:
-    - subread==2.0.3
+    - subread==2.1.1
     - bwa==0.7.18
-    - python==3.11
+    - python==3.10
     - pip
-    - biopython
-    - pysam 
+    - pip:
+      - pyhmmer==0.10.15
+      - pyrodigal==3.6.3
+      - biopython
+      - pysam 
+      - pandas
+      - scikit-bio
+      - scikit-learn==1.5.1
+      - fetchmgs
