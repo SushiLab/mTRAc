@@ -3,6 +3,7 @@ dependencies:
     - subread==2.1.1
     - bwa==0.7.18
     - python==3.10
+    - pytest
     - pip
     - pip:
       - pyhmmer==0.10.15

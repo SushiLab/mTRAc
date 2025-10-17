@@ -839,7 +839,9 @@ def predict_growth_state(
         norm_method: str = 'log_tpm',
         marker_gene_length_col: str = 'gene_length_bases',
         cutoff: float = 0.5,
-        sep: str = ','
+        sep: str = '\t',
+        min_counts: int = 1000,
+        max_missing_mgs: int = 2
 ) -> pd.DataFrame:
     """
     Predict growth state from marker gene counts.
@@ -856,25 +858,34 @@ def predict_growth_state(
     # Load data if needed
     if isinstance(mg_counts, (str, Path)):
         mg_counts = pd.read_table(mg_counts, sep=sep, index_col=0)
-
+    samples = [sample for sample in mg_counts.columns if sample != marker_gene_length_col]
+    original_sample_count = len(samples)
+    logging.info(f"Loading the counts. Found {original_sample_count} samples")
     # Process data
+    sample_totals = mg_counts[samples].sum(axis=0)
+    low_count_samples = sample_totals[sample_totals < min_counts].index.tolist()
+    if low_count_samples:
+        logging.info(f"Dropping {len(low_count_samples)} samples with < {min_counts} total counts")
+        mg_counts = mg_counts.drop(columns=low_count_samples)
+
     # Ensure feature alignment
     missing_features = set(expected_features) - set(mg_counts.index)
-    if missing_features:
+    if len(missing_features) > max_missing_mgs:
+        logging.error("Not enough MG detected for this genome.")
+        sys.exit(1)
+    elif len(missing_features) > 0:
         logging.info(
             f"Warning: Missing features found, will impute with median values: {missing_features}")
         median_values = mg_counts.median(axis=0)
-        # Calculate median from existing features for each sample
         for feature in missing_features:
             mg_counts.loc[feature] = median_values
-
+    logging.info(f"Normalising counts using {norm_method} method.")
     mg_norm = normalize_counts(
         mg_counts, method=norm_method, marker_gene_length_col=marker_gene_length_col).T
     mg_norm = mg_norm[expected_features]
-    # Make predictions
+    logging.info(f"Making predictions for {len(mg_norm.index)} samples")
     scores = model.predict_proba(mg_norm)[:, 1]
     predictions = (scores >= cutoff)
-    # Format results
     results = pd.DataFrame({
         'Probability estimate': np.round(scores, decimals=2),
         'Classification': predictions
@@ -889,7 +900,7 @@ def predict_growth_state(
     return results
 
 
-def predict_multiple_genomes(counts_file, model_file, output_file):
+def predict_multiple_genomes_old_version(counts_file, model_file, output_file, method='TPM'):
     genome_2_counts = collections.defaultdict(list)
     samples = None
     with open(counts_file, 'r') as handle:
@@ -917,8 +928,6 @@ def predict_multiple_genomes(counts_file, model_file, output_file):
             tmp_str = [annotation, length]
             for sample in samples:
                 val = entry[sample]
-                if val == '0':  # TODO, this is a hack so that normalising doesnt produce NaN
-                    val = '1'
                 tmp_str.append(val)
             tmp_str = ','.join(tmp_str)
             tmp.write(f'{tmp_str}\n')
@@ -926,18 +935,25 @@ def predict_multiple_genomes(counts_file, model_file, output_file):
         fname = tmp.name
         tmp.close()
         genome_of = output_file + '.' + genome + '.csv'
+        print(fname)
         results = predict_growth_state(
-            fname, model_file, output_file=genome_of)
+            fname, model_file, output_file=genome_of, norm_method=method)
         return results
 
 
-def predict_multiple_genomes2(counts_file, model_file, output_file, marker_gene_length_col='LENGTH'):
-    counts = pd.read_table(counts_file).drop(['ANNOTATION', 'CHROMOSOME'])
-    all_results = []
-    for genome, counts_genome in counts.groupby(['#GENOME']):
+def predict_multiple_genomes(counts_file, model_file, output_file, marker_gene_length_col='LENGTH',
+                              method='log_tpm'):
+    counts = pd.read_table(counts_file).drop(['GENE', 'CHROMOSOME'], axis=1)
+    for genome, counts_genome in counts.groupby('#GENOME'):
+        logging.info(f'GENOME: {genome}')
+        counts_genome = counts_genome.drop('#GENOME', axis=1)
         genome_of = output_file + '.' + genome + '.csv'
-        results = predict_growth_state(counts_genome.set_index('GENE'), model_file, genome_of,
-                                       marker_gene_length_col=marker_gene_length_col)
+        results = predict_growth_state(counts_genome.set_index('ANNOTATION'), 
+                                       model_file, genome_of,
+                                       marker_gene_length_col=marker_gene_length_col, 
+                                       norm_method=method)
+        logging.info(
+            f'Finished processing genome {genome}. Results written to {genome_of}')
 
 
 def parse_predict():
@@ -954,13 +970,13 @@ def parse_predict():
            -o  STR          Output prefix
         
         Algorithm options:
-           -m  STR          Normalisation method. Can be either MG or TPM. Default=MG
+           -m  STR          Normalisation method. Can be either MG or TPM. Default=TPM
 
               ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
 
     # Input options
     parser.add_argument("-i", default=None, required=True)
-    parser.add_argument("-m", required=False, default='MG',
+    parser.add_argument("-m", required=False, default='TPM',
                         choices=['MG', 'TPM'])
     parser.add_argument("-o", required=True)
 
@@ -978,52 +994,18 @@ def parse_predict():
     logging.info(f'\tNormalising method: {norm}')
     if norm == 'MG':
         model_file = MG_MODEL_FILE
+        method = 'mg'
     elif norm == 'TPM':
         model_file = TPM_MODEL_FILE
+        method = 'log_tpm'
     else:
         raise ValueError('Unknown norm')
 
-    genome_2_counts = collections.defaultdict(list)
-    samples = None
-    with open(counts_file, 'r') as handle:
-        for entry in csv.DictReader(handle, delimiter='\t'):
-            genome = entry.pop('#GENOME')
-            annotation = entry.pop('ANNOTATION')
-            length = entry.pop('LENGTH')
-            entry.pop('GENE')
-            entry.pop('CHROMOSOME')
-            genome_2_counts[genome].append((annotation, length, entry))
-            samples = entry.keys()
+    # predict_multiple_genomes(counts_file, model_file, output_file, 
+    #                          marker_gene_length_col='LENGTH',
+    #                          method=method)
 
-    samples = sorted(list(samples))
-    logging.info(
-        f'Found abundances for {len(samples)} samples in {len(genome_2_counts)} genomes')
-    for genome, counts in genome_2_counts.items():
-        logging.info(f'\tProcessing genome: {genome}')
-        tmp = tempfile.NamedTemporaryFile(
-            mode='w', suffix='.csv', delete=False, newline='')
-        tmp_str = ['marker_gene_id', 'gene_length_bases'] + samples
-        tmp_str = ','.join(tmp_str)
-        tmp.write(f'{tmp_str}\n')
-
-        for annotation, length, entry in counts:
-            tmp_str = [annotation, length]
-            for sample in samples:
-                val = entry[sample]
-                if val == '0':  # TODO, this is a hack so that normalising doesnt produce NaN
-                    val = '1'
-                tmp_str.append(val)
-            tmp_str = ','.join(tmp_str)
-            tmp.write(f'{tmp_str}\n')
-
-        fname = tmp.name
-        tmp.close()
-        genome_of = output_file + '.' + genome + '.csv'
-        results = predict_growth_state(
-            fname, model_file, output_file=genome_of)
-        logging.info(
-            f'\tFinished processing genome {genome}. Results written to {genome_of}')
-
+    predict_multiple_genomes(counts_file, model_file, output_file, method=method)
 
 def is_gzipped(filename):
     with open(filename, 'rb') as f:
