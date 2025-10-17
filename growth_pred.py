@@ -73,7 +73,6 @@ SIDENTIFIER = 'S'
 ROOT_DB_FOLDER = pathlib.Path(__file__).resolve().parent.joinpath('databases')
 
 
-
 def detect_databases():
     '''Searches through the default database
     location and detects databases based on
@@ -87,26 +86,32 @@ def detect_databases():
 
     :return:
     '''
-    db_folders = [str(db).split('/')[-2] for db in ROOT_DB_FOLDER.glob('*/*fasta.gz')]
+    db_folders = [str(db).split('/')[-2]
+                  for db in ROOT_DB_FOLDER.glob('*/*fasta.gz')]
     valid_dbs = []
     for db_folder in db_folders:
-        fastagz_file = ROOT_DB_FOLDER.joinpath(db_folder).joinpath(db_folder + '.fasta.gz')
-        gff3gz_file = ROOT_DB_FOLDER.joinpath(db_folder).joinpath(db_folder + '.gff3.gz')
-        mapgz_file = ROOT_DB_FOLDER.joinpath(db_folder).joinpath(db_folder + '.map.gz')
-
+        fastagz_file = ROOT_DB_FOLDER.joinpath(
+            db_folder).joinpath(db_folder + '.fasta.gz')
+        gff3gz_file = ROOT_DB_FOLDER.joinpath(
+            db_folder).joinpath(db_folder + '.gff3.gz')
+        mapgz_file = ROOT_DB_FOLDER.joinpath(
+            db_folder).joinpath(db_folder + '.map.gz')
 
         if fastagz_file.exists() and gff3gz_file.exists() and mapgz_file.exists():
             valid_dbs.append(db_folder)
 
     return valid_dbs
 
+
 DATABASES = detect_databases()
 TIGRFAM_HMM = ROOT_DB_FOLDER.joinpath('hmm/tigrfam.hmm')
 PFAM_HMM = ROOT_DB_FOLDER.joinpath('hmm/Pfam-A.hmm')
 MG129_file = ROOT_DB_FOLDER.joinpath('hmm/129MGs')
 
-TPM_MODEL_FILE = ROOT_DB_FOLDER.joinpath('models/25-07-29TPM_KNN_3comp_9neighbors_euclidean_distance.pkl')
-MG_MODEL_FILE = ROOT_DB_FOLDER.joinpath('models/25-07-29MG_KNN_3comp_9neighbors_euclidean_distance.pkl')
+TPM_MODEL_FILE = ROOT_DB_FOLDER.joinpath(
+    'models/25-07-29TPM_KNN_3comp_9neighbors_euclidean_distance.pkl')
+MG_MODEL_FILE = ROOT_DB_FOLDER.joinpath(
+    'models/25-07-29MG_KNN_3comp_9neighbors_euclidean_distance.pkl')
 
 
 class GpredParameters:
@@ -123,16 +128,17 @@ class GpredParameters:
     _db_gff_file = None
     _db_map_file = None
 
-
     def get_mgs_file(self):
         self._mgs_file.parent.mkdir(exist_ok=True, parents=True)
         return self._mgs_file
+
     def get_featurecounts_file(self):
         self._fcnt_file.parent.mkdir(exist_ok=True, parents=True)
         return self._fcnt_file
 
     def get_gff_file(self):
         return self._db_gff_file
+
     def is_paired_mode(self):
         if len(self._forward_files) != 0:
             return True
@@ -148,35 +154,44 @@ class GpredParameters:
 
     def get_singleend_read_files(self):
         return self._unpaired_files
+
     def set_threads(self, threads: int):
         threads = int(threads)
         if threads < 1:
             logging.error('Threads have to be at least 1')
             shutdown(1)
         if threads > os.cpu_count():
-            logging.warning('Number of threads exceeds the total number of CPU cores.')
+            logging.warning(
+                'Number of threads exceeds the total number of CPU cores.')
         self._threads = threads
 
     def get_threads(self) -> int:
         return self._threads
+
     def get_db_map_file(self):
         return self._db_map_file
+
     def set_db_name(self, db_name: str) -> None:
 
         if db_name not in DATABASES:
             logging.error(f'Unknown database: {db_name}. Quitting ...')
             shutdown(1)
-        marker_db_prepapred = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.prepared')
-        fastafile_gz = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.fasta.gz')
-        fastafile = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.fasta')
-        mapfile_gz = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.map.gz')
+        marker_db_prepapred = ROOT_DB_FOLDER.joinpath(
+            db_name).joinpath(db_name + '.prepared')
+        fastafile_gz = ROOT_DB_FOLDER.joinpath(
+            db_name).joinpath(db_name + '.fasta.gz')
+        fastafile = ROOT_DB_FOLDER.joinpath(
+            db_name).joinpath(db_name + '.fasta')
+        mapfile_gz = ROOT_DB_FOLDER.joinpath(
+            db_name).joinpath(db_name + '.map.gz')
         mapfile = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.map')
-        gff3file_gz = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.gff3.gz')
+        gff3file_gz = ROOT_DB_FOLDER.joinpath(
+            db_name).joinpath(db_name + '.gff3.gz')
         gff3file = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.gff3')
 
-
         if not marker_db_prepapred.exists():
-            logging.info(f'Database {db_name} exists but is not built yet. Start building: ')
+            logging.info(
+                f'Database {db_name} exists but is not built yet. Start building: ')
             for fgz, f in [(fastafile_gz, fastafile), (mapfile_gz, mapfile), (gff3file_gz, gff3file)]:
                 with gzip.open(fgz, 'rb') as f_in:
                     with open(f, 'wb') as f_out:
@@ -185,39 +200,45 @@ class GpredParameters:
             try:
                 subprocess.check_call(f'bwa index {fastafile}', shell=True)
             except subprocess.CalledProcessError as e:
-                logging.error('Command {} failed with message:\t{}'.format(e.cmd, e.stderr))
+                logging.error(
+                    'Command {} failed with message:\t{}'.format(e.cmd, e.stderr))
                 shutdown(1)
             marker_db_prepapred.touch()
-
 
         self._db_genome_file = fastafile
         self._db_gff_file = gff3file
         self._db_map_file = mapfile
         if not self._db_map_file.exists():
-            logging.error(f'Selected database incomplete. File not found: {self._db_map_file}')
+            logging.error(
+                f'Selected database incomplete. File not found: {self._db_map_file}')
             shutdown(1)
         if not self._db_gff_file.exists():
-            logging.error(f'Selected database incomplete. File not found: {self._db_gff_file}')
+            logging.error(
+                f'Selected database incomplete. File not found: {self._db_gff_file}')
             shutdown(1)
         if not self._db_genome_file.exists():
-            logging.error(f'Selected database incomplete. File not found: {self._db_genome_file}')
+            logging.error(
+                f'Selected database incomplete. File not found: {self._db_genome_file}')
             shutdown(1)
-
 
     def set_alignment_file(self, align_bam_file: pathlib.Path, align_fcnt_file: pathlib.Path, align_mgs_file: pathlib.Path, required_to_exist=True) -> None:
         self._alignment_file = align_bam_file
         self._fcnt_file = align_fcnt_file
         self._mgs_file = align_mgs_file
-        self._temp_alignment_file = pathlib.Path(str(align_bam_file) + '_tmp.bam')
+        self._temp_alignment_file = pathlib.Path(
+            str(align_bam_file) + '_tmp.bam')
         if required_to_exist:
             if not align_bam_file.exists():
-                logging.error(f'Alignment file {align_bam_file} does not exist. Shutting down ...')
+                logging.error(
+                    f'Alignment file {align_bam_file} does not exist. Shutting down ...')
                 shutdown(1)
             if not align_fcnt_file.exists():
-                logging.error(f'Alignment file {align_fcnt_file} does not exist. Shutting down ...')
+                logging.error(
+                    f'Alignment file {align_fcnt_file} does not exist. Shutting down ...')
                 shutdown(1)
             if not align_mgs_file.exists():
-                logging.error(f'Alignment file {align_mgs_file} does not exist. Shutting down ...')
+                logging.error(
+                    f'Alignment file {align_mgs_file} does not exist. Shutting down ...')
                 shutdown(1)
 
         if not str(align_bam_file).endswith('.bam'):
@@ -235,7 +256,8 @@ class GpredParameters:
 
     def get_read_files(self) -> List[Tuple[pathlib.Path, str]]:
         read_files = []
-        for (r1_file, r2_file) in zip(self._forward_files, self._reverse_files):  # , strict=True):
+        # , strict=True):
+        for (r1_file, r2_file) in zip(self._forward_files, self._reverse_files):
             read_files.append((r1_file, f'/{R1IDENTIFIER}'))
             read_files.append((r2_file, f'/{R2IDENTIFIER}'))
         for u_file in self._unpaired_files:
@@ -270,7 +292,8 @@ class GpredParameters:
         # self._unpaired_files = unpaired_files
 
         allowed_file_fq_endings = ['fq.gz', 'fq', 'fastq', 'fastq.gz']
-        allowed_file_fa_endings = ['fa', 'fa.gz', 'fasta', 'fasta.gz', 'fna', 'fna.gz']
+        allowed_file_fa_endings = ['fa', 'fa.gz',
+                                   'fasta', 'fasta.gz', 'fna', 'fna.gz']
         is_fq = False
         is_fa = False
         is_gz = False
@@ -328,31 +351,38 @@ class GpredParameters:
         if check_files:
             files_that_dont_exist = []
             if len(forward_files + reverse_files + unpaired_files) == 0:
-                logging.error('No input files defined with -f -r or -s. Quitting ...')
+                logging.error(
+                    'No input files defined with -f -r or -s. Quitting ...')
                 shutdown(1)
             for f in forward_files + reverse_files + unpaired_files:
                 if not f.exists():
                     files_that_dont_exist.append(f)
             if len(files_that_dont_exist) != 0:
-                logging.error(f'Some read files dont exist: {files_that_dont_exist}')
+                logging.error(
+                    f'Some read files dont exist: {files_that_dont_exist}')
                 for f in files_that_dont_exist:
                     logging.error(f'\t{f}')
                 shutdown(1)
             if len(set(forward_files + reverse_files + unpaired_files)) != len(
                     forward_files + reverse_files + unpaired_files):
-                logging.error(f'Duplicated read files. Please submit every file only once. Shutting down ...')
+                logging.error(
+                    f'Duplicated read files. Please submit every file only once. Shutting down ...')
                 shutdown(1)
             if len(forward_files) != len(reverse_files):
-                logging.error('Unequal number of files submitted with -r and -f. Quitting ...')
+                logging.error(
+                    'Unequal number of files submitted with -r and -f. Quitting ...')
                 shutdown(1)
-            for (r1_file, r2_file) in zip(forward_files, reverse_files):  # , strict=True):
+            # , strict=True):
+            for (r1_file, r2_file) in zip(forward_files, reverse_files):
                 r1_reads = self.get_first_1000_reads(r1_file)
                 r2_reads = self.get_first_1000_reads(r2_file)
                 r1_header = set([r[0] for r in r1_reads])
                 r2_header = set([r[0] for r in r2_reads])
                 if len(r1_header.symmetric_difference(r2_header)) != 0:
-                    logging.error(f'Headers of reads are not identical. Shutting down ...')
-                    logging.error(f'Differing read headers: {r1_header.symmetric_difference(r2_header)}')
+                    logging.error(
+                        f'Headers of reads are not identical. Shutting down ...')
+                    logging.error(
+                        f'Differing read headers: {r1_header.symmetric_difference(r2_header)}')
                     logging.error(f'Differing read headers file 1: {r1_file}')
                     logging.error(f'Differing read headers file 1: {r2_file}')
                     shutdown(1)
@@ -360,18 +390,12 @@ class GpredParameters:
             for u_file in unpaired_files:
                 u_reads = self.get_first_1000_reads(u_file)
         if len(forward_files) != 0 and len(unpaired_files) != 0:
-            logging.error('Submit either paired end or single-end files. A combination is not valid. Quitting ...')
+            logging.error(
+                'Submit either paired end or single-end files. A combination is not valid. Quitting ...')
             shutdown(1)
         self._forward_files = forward_files
         self._reverse_files = reverse_files
         self._unpaired_files = unpaired_files
-
-
-
-
-
-
-
 
 
 def shutdown(exitcode: int) -> None:
@@ -383,7 +407,8 @@ def shutdown(exitcode: int) -> None:
     Returns:
         None
     """
-    logging.info(f'{__tool_name__ } tool shutting down with exitcode {exitcode}')
+    logging.info(
+        f'{__tool_name__ } tool shutting down with exitcode {exitcode}')
     sys.exit(exitcode)
 
 
@@ -394,10 +419,9 @@ def startup() -> None:
     Returns:
         None
     """
-    logging.basicConfig(format='%(asctime)s %(levelname)s: %(message)s', level=logging.INFO, datefmt='%Y-%m-%d,%H:%M:%S')
+    logging.basicConfig(format='%(asctime)s %(levelname)s: %(message)s',
+                        level=logging.INFO, datefmt='%Y-%m-%d,%H:%M:%S')
     logging.info(f'{__tool_name__ } tool starting')
-
-
 
 
 def filter_bam(in_bam_file_handle, bam_file_handle, minlength=45, min_perc_id=97.0, min_qcov=80.0) -> None:
@@ -466,26 +490,32 @@ def align(gpredparameter: GpredParameters) -> None:
     temp_bam_file = gpredparameter.get_temporary_alignment_file()
     temp_bam_file_handle = None
     logging.info(f'\tStart alignment')
-    if True: # just for debugging so that I can run fcnt without alignment first
+    if True:  # just for debugging so that I can run fcnt without alignment first
         if gpredparameter.is_paired_mode():
             for (r1_file, r2_file) in gpredparameter.yield_paired_read_files():
                 bwa_command: str = f'bwa mem -a -t {gpredparameter.get_threads()} {gpredparameter.get_bwa_index()} {r1_file} {r2_file}'
                 logging.info(f'\t\tExecuting: {bwa_command}')
-                process = subprocess.Popen(bwa_command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                process = subprocess.Popen(
+                    bwa_command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
                 in_bam_file_handle = pysam.AlignmentFile(process.stdout, 'rb')
                 if not temp_bam_file_handle:
-                    temp_bam_file_handle = pysam.AlignmentFile(temp_bam_file, "wbu", header=in_bam_file_handle.header.to_dict())
-                total_records, returned_records = filter_bam(in_bam_file_handle, temp_bam_file_handle)
+                    temp_bam_file_handle = pysam.AlignmentFile(
+                        temp_bam_file, "wbu", header=in_bam_file_handle.header.to_dict())
+                total_records, returned_records = filter_bam(
+                    in_bam_file_handle, temp_bam_file_handle)
                 process.stdout.close()
                 return_code: int = process.wait()
                 if return_code != 0:
-                    logging.error(f'BWA command failed with return code {return_code}. Quitting ...')
+                    logging.error(
+                        f'BWA command failed with return code {return_code}. Quitting ...')
                     shutdown(1)
                 if returned_records == 0:
-                    logging.error(f'No alignments left after filtering. Using the correct database? Quitting ...')
+                    logging.error(
+                        f'No alignments left after filtering. Using the correct database? Quitting ...')
                     shutdown(1)
                 if (returned_records * 100.0) / total_records < 50.0:
-                    logging.warn(f'<50% of the alignments make it through the filter. Aligning against the correct database?')
+                    logging.warn(
+                        f'<50% of the alignments make it through the filter. Aligning against the correct database?')
         else:
             logging.info('Single-end mode not implemented yet. Quitting ...')
             shutdown(1)
@@ -505,11 +535,10 @@ def align(gpredparameter: GpredParameters) -> None:
         else:
             sort_threads = 1
             sort_mem_per_thread = 8000
-        #print(f'sort_threads={sort_threads}, mem={sort_mem_per_thread}')
+        # print(f'sort_threads={sort_threads}, mem={sort_mem_per_thread}')
 
-
-
-        pysam.sort('-n', '-m', str(sort_mem_per_thread) + 'M', '-@', str(sort_threads), '-o', str(gpredparameter.get_alignment_file()),str(temp_bam_file))
+        pysam.sort('-n', '-m', str(sort_mem_per_thread) + 'M', '-@', str(sort_threads),
+                   '-o', str(gpredparameter.get_alignment_file()), str(temp_bam_file))
         temp_bam_file.unlink(missing_ok=True)
         logging.info(f'\tFinished sorting. Start featureCounts.')
         if gpredparameter.is_paired_mode():
@@ -522,7 +551,8 @@ def align(gpredparameter: GpredParameters) -> None:
         try:
             subprocess.check_call(fcnt_command, shell=True)
         except subprocess.CalledProcessError as e:
-            logging.error('Command {} failed with message:\t{}'.format(e.cmd, e.stderr))
+            logging.error(
+                'Command {} failed with message:\t{}'.format(e.cmd, e.stderr))
             shutdown(1)
 
     logging.info(f'\tFinished featureCounts. Start marker gene extraction.')
@@ -535,16 +565,18 @@ def align(gpredparameter: GpredParameters) -> None:
             gene = splits[1]
             annotation = splits[2]
             gene_2_metadata[gene] = (genome, annotation)
-    #Geneid	        Chr	        Start	End	    Strand	Length	test.bam
-    #MJ392_00005	CP092639.1	1	    1404	+	    1404	1028.00
+    # Geneid	        Chr	        Start	End	    Strand	Length	test.bam
+    # MJ392_00005	CP092639.1	1	    1404	+	    1404	1028.00
     with open(gpredparameter.get_featurecounts_file()) as fcnt_handle, open(gpredparameter.get_mgs_file(), 'w') as mgs_handle:
-        mgs_handle.write('#GENOME\tANNOTATION\tGENE\tCHROMOSOME\tLENGTH\tCOUNT\n')
+        mgs_handle.write(
+            '#GENOME\tANNOTATION\tGENE\tCHROMOSOME\tLENGTH\tCOUNT\n')
         for line in fcnt_handle:
             if line.startswith('#'):
                 continue
             if line.startswith('Geneid'):
                 continue
-            [geneid, chr, start, end, strand, length, count] = line.strip().split('\t')
+            [geneid, chr, start, end, strand, length,
+                count] = line.strip().split('\t')
             if geneid in gene_2_metadata:
                 seen_genes.add(geneid)
                 (genome, annotation) = gene_2_metadata[geneid]
@@ -552,7 +584,8 @@ def align(gpredparameter: GpredParameters) -> None:
                 tmp = '\t'.join(tmp)
                 mgs_handle.write(f'{tmp}\n')
     if len(seen_genes) != len(gene_2_metadata):
-        logging.error(f'Not all genes in the database mapping file ({gpredparameter.get_db_map_file()}) have been found in the featureCounts output. Using the wrong gff or map file? Quitting ...')
+        logging.error(
+            f'Not all genes in the database mapping file ({gpredparameter.get_db_map_file()}) have been found in the featureCounts output. Using the wrong gff or map file? Quitting ...')
         gpredparameter.get_mgs_file().unlink()
         logging.error('Missing Genes:')
         for gene in gene_2_metadata.keys():
@@ -564,16 +597,7 @@ def align(gpredparameter: GpredParameters) -> None:
     logging.info(f'Finished align command')
 
 
-
-
-
-
-
-
-
 def parse_align():
-
-
 
     db_str = '\n'.join(['\t\t\t - ' + db for db in DATABASES])
     parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - TODO
@@ -599,9 +623,12 @@ def parse_align():
           ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
 
     # Input options
-    parser.add_argument("-f", nargs="+",default=[])  # input files(s) for reads in forward orientation, fastq(.gz)-formatted
-    parser.add_argument("-r", nargs="+",default=[])  # input files(s) for reads in reverse orientation, fastq(.gz)-formatted
-    parser.add_argument("-s", nargs="+", default=[])  # input files(s) for unpaired reads, fastq(.gz)-formatted
+    # input files(s) for reads in forward orientation, fastq(.gz)-formatted
+    parser.add_argument("-f", nargs="+", default=[])
+    # input files(s) for reads in reverse orientation, fastq(.gz)-formatted
+    parser.add_argument("-r", nargs="+", default=[])
+    # input files(s) for unpaired reads, fastq(.gz)-formatted
+    parser.add_argument("-s", nargs="+", default=[])
     parser.add_argument("-db", required=True, choices=DATABASES)  # database
     parser.add_argument("-o", required=True)  # output file name
     parser.add_argument("-t", type=int, default=1)  # number of threads
@@ -610,7 +637,6 @@ def parse_align():
     if sys.argv[2:] == []:
         parser.print_usage()
         shutdown(1)
-
 
     forward_files = [pathlib.Path(el) for el in args.f]
     reverse_files = [pathlib.Path(el) for el in args.r]
@@ -622,15 +648,16 @@ def parse_align():
     threads = args.t
 
     gpredparameters = GpredParameters()
-    gpredparameters.set_read_files(forward_files, reverse_files, unpaired_files, check_files=True)
-    gpredparameters.set_alignment_file(align_bam_file, align_fcnt_file, align_mgs_file, required_to_exist=False)
+    gpredparameters.set_read_files(
+        forward_files, reverse_files, unpaired_files, check_files=True)
+    gpredparameters.set_alignment_file(
+        align_bam_file, align_fcnt_file, align_mgs_file, required_to_exist=False)
     gpredparameters.set_threads(threads)
     gpredparameters.set_db_name(db)
     align(gpredparameters)
 
 
 def predict_genes(genome_file: pathlib.Path, tmp_gff_file: pathlib.Path, tmp_faa_file: pathlib.Path):
-
 
     scaffold_2_sequence = {}
     if is_gzipped(genome_file):
@@ -642,7 +669,8 @@ def predict_genes(genome_file: pathlib.Path, tmp_gff_file: pathlib.Path, tmp_faa
         scaffold_2_sequence[header] = sequence
 
     gene_finder = pyrodigal.GeneFinder(meta=False, closed=True, mask=True)
-    training_info = gene_finder.train(*(seq for seq in scaffold_2_sequence.values()))
+    training_info = gene_finder.train(
+        *(seq for seq in scaffold_2_sequence.values()))
     infile.close()
     tmp_gff_file2_handle = tempfile.NamedTemporaryFile(delete=False)
     tmp_gff_file2 = tmp_gff_file2_handle.name
@@ -658,24 +686,27 @@ def predict_genes(genome_file: pathlib.Path, tmp_gff_file: pathlib.Path, tmp_faa
             if line.startswith('#'):
                 outhandle.write(line)
             else:
-                #CP092643.1      pyrodigal_v3.6.3        CDS     13      1362    172.0   +       0       ID=CP092643.1_1;partial=00;start_type=ATG;rbs_motif=GGA/GAG/AGG;rbs_spacer=5-10bp;gc_cont=0.438;conf=100.00;score=171.98;cscore=170.45;sscore=1.53;rscore=-1.64;uscore=-0.01;tscore=3.18;
-                [genome, tool, cds, start, end, score, strand, number, rest] = line.strip().split('\t')
+                # CP092643.1      pyrodigal_v3.6.3        CDS     13      1362    172.0   +       0       ID=CP092643.1_1;partial=00;start_type=ATG;rbs_motif=GGA/GAG/AGG;rbs_spacer=5-10bp;gc_cont=0.438;conf=100.00;score=171.98;cscore=170.45;sscore=1.53;rscore=-1.64;uscore=-0.01;tscore=3.18;
+                [genome, tool, cds, start, end, score, strand,
+                    number, rest] = line.strip().split('\t')
                 feature_id = rest.split(';')[0].split('=')[1]
                 gene_2_genome[feature_id] = genome
                 rest = rest + 'locus_tag=' + feature_id + ';'
-                cds_line = '\t'.join([genome, tool, cds, start, end, score, strand, number, rest])
+                cds_line = '\t'.join(
+                    [genome, tool, cds, start, end, score, strand, number, rest])
                 outhandle.write(f'{cds_line}\n')
-                gene_line = '\t'.join([genome, tool, 'gene', start, end, score, strand, number, rest])
+                gene_line = '\t'.join(
+                    [genome, tool, 'gene', start, end, score, strand, number, rest])
                 outhandle.write(f'{gene_line}\n')
     return gene_2_genome
 
+
 def extract_mgs(tmp_faa_file: pathlib.Path):
-    #top_level_tmp_folder = pathlib.Path('predict_data/hmm_stuff/')
+    # top_level_tmp_folder = pathlib.Path('predict_data/hmm_stuff/')
     # tigrfam + pfam
     alphabet = pyhmmer.easel.Alphabet.amino()
     with SequenceFile(str(tmp_faa_file), digital=True, alphabet=alphabet) as seq_file:
         sequences = seq_file.read_block()
-
 
     gene_hmmhits = collections.defaultdict(list)
     for (f, cutoff) in [(TIGRFAM_HMM, 'noise'), (PFAM_HMM, 'gathering')]:
@@ -689,14 +720,15 @@ def extract_mgs(tmp_faa_file: pathlib.Path):
                     bitscore = hmm_query_hit.score
                     gene_hmmhits[aa_identifier].append((hmm_id, bitscore))
 
-
     # 40MGs
     fmg_output_folder = pathlib.Path(tempfile.mkdtemp())
-    fetchmgs.extraction_genes([tmp_faa_file], [None], fmg_output_folder, 1, True, False)
-    scores_file = fmg_output_folder.joinpath(str(tmp_faa_file).split('/')[-1] + '.fetchMGs.scores')
+    fetchmgs.extraction_genes([tmp_faa_file], [None],
+                              fmg_output_folder, 1, True, False)
+    scores_file = fmg_output_folder.joinpath(
+        str(tmp_faa_file).split('/')[-1] + '.fetchMGs.scores')
     with open(scores_file, 'r') as inhandle:
         inhandle.readline()
-        ##protein_sequence_id    HMM bit score   COG
+        # protein_sequence_id    HMM bit score   COG
         for line in inhandle:
             [aa_identifier, bitscore, cog] = line.strip().split('\t')
             gene_hmmhits[aa_identifier].append((cog, float(bitscore)))
@@ -750,7 +782,8 @@ def normalize_counts(df: pd.DataFrame, marker_gene_length_col: str = 'gene_lengt
     if method == 'raw':
         return df
     if marker_gene_length_col not in df.columns:
-        raise ValueError(f"Missing column {marker_gene_length_col} from count dataframe")
+        raise ValueError(
+            f"Missing column {marker_gene_length_col} from count dataframe")
     rpk = df.copy()
     gene_length = rpk.pop(marker_gene_length_col)
     counts_rpk = rpk.div((gene_length / 1000), axis=0)
@@ -759,7 +792,8 @@ def normalize_counts(df: pd.DataFrame, marker_gene_length_col: str = 'gene_lengt
     if method == 'mg':
         counts_motus = counts_rpk.T
         counts_motus['mgmed'] = counts_motus[motus_mgs].median(axis=1)
-        counts_motus = counts_motus.div(counts_motus['mgmed'], axis=0).drop(columns=['mgmed']).T
+        counts_motus = counts_motus.div(
+            counts_motus['mgmed'], axis=0).drop(columns=['mgmed']).T
         return np.log2(counts_motus + 0.5)
     counts_tpm = counts_rpk / counts_rpk.sum() * 1e6
     if method == "tpm":
@@ -791,7 +825,8 @@ def load_model(pkl_file: Union[str, Path]) -> Tuple[object, list]:
         required_keys = ['model', 'feature_names']
         missing_keys = [key for key in required_keys if key not in model_data]
         if missing_keys:
-            raise ValueError(f"Model file missing required keys: {missing_keys}")
+            raise ValueError(
+                f"Model file missing required keys: {missing_keys}")
         return model_data['model'], model_data['feature_names']
     except Exception as e:
         raise RuntimeError(f"Failed to load model from {pkl_file}: {str(e)}")
@@ -802,6 +837,7 @@ def predict_growth_state(
         model_pkl: Union[str, Path],
         output_file: Union[str, Path] = None,
         norm_method: str = 'log_tpm',
+        marker_gene_length_col: str = 'gene_length_bases',
         cutoff: float = 0.5,
         sep: str = ','
 ) -> pd.DataFrame:
@@ -825,13 +861,15 @@ def predict_growth_state(
     # Ensure feature alignment
     missing_features = set(expected_features) - set(mg_counts.index)
     if missing_features:
-        logging.info(f"Warning: Missing features found, will impute with median values: {missing_features}")
+        logging.info(
+            f"Warning: Missing features found, will impute with median values: {missing_features}")
         median_values = mg_counts.median(axis=0)
         # Calculate median from existing features for each sample
         for feature in missing_features:
             mg_counts.loc[feature] = median_values
 
-    mg_norm = normalize_counts(mg_counts, method=norm_method).T
+    mg_norm = normalize_counts(
+        mg_counts, method=norm_method, marker_gene_length_col=marker_gene_length_col).T
     mg_norm = mg_norm[expected_features]
     # Make predictions
     scores = model.predict_proba(mg_norm)[:, 1]
@@ -850,6 +888,56 @@ def predict_growth_state(
         results.to_csv(output_file)
     return results
 
+
+def predict_multiple_genomes(counts_file, model_file, output_file):
+    genome_2_counts = collections.defaultdict(list)
+    samples = None
+    with open(counts_file, 'r') as handle:
+        for entry in csv.DictReader(handle, delimiter='\t'):
+            genome = entry.pop('#GENOME')
+            annotation = entry.pop('ANNOTATION')
+            length = entry.pop('LENGTH')
+            entry.pop('GENE')
+            entry.pop('CHROMOSOME')
+            genome_2_counts[genome].append((annotation, length, entry))
+            samples = entry.keys()
+
+    samples = sorted(list(samples))
+    logging.info(
+        f'Found abundances for {len(samples)} samples in {len(genome_2_counts)} genomes')
+    for genome, counts in genome_2_counts.items():
+        logging.info(f'\tProcessing genome: {genome}')
+        tmp = tempfile.NamedTemporaryFile(
+            mode='w', suffix='.csv', delete=False, newline='')
+        tmp_str = ['marker_gene_id', 'gene_length_bases'] + samples
+        tmp_str = ','.join(tmp_str)
+        tmp.write(f'{tmp_str}\n')
+
+        for annotation, length, entry in counts:
+            tmp_str = [annotation, length]
+            for sample in samples:
+                val = entry[sample]
+                if val == '0':  # TODO, this is a hack so that normalising doesnt produce NaN
+                    val = '1'
+                tmp_str.append(val)
+            tmp_str = ','.join(tmp_str)
+            tmp.write(f'{tmp_str}\n')
+
+        fname = tmp.name
+        tmp.close()
+        genome_of = output_file + '.' + genome + '.csv'
+        results = predict_growth_state(
+            fname, model_file, output_file=genome_of)
+        return results
+
+
+def predict_multiple_genomes2(counts_file, model_file, output_file, marker_gene_length_col='LENGTH'):
+    counts = pd.read_table(counts_file).drop(['ANNOTATION', 'CHROMOSOME'])
+    all_results = []
+    for genome, counts_genome in counts.groupby(['#GENOME']):
+        genome_of = output_file + '.' + genome + '.csv'
+        results = predict_growth_state(counts_genome.set_index('GENE'), model_file, genome_of,
+                                       marker_gene_length_col=marker_gene_length_col)
 
 
 def parse_predict():
@@ -871,16 +959,15 @@ def parse_predict():
               ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
 
     # Input options
-    parser.add_argument("-i", default=None,required=True)
-    parser.add_argument("-m", required=False, default='MG', choices=['MG', 'TPM'])
+    parser.add_argument("-i", default=None, required=True)
+    parser.add_argument("-m", required=False, default='MG',
+                        choices=['MG', 'TPM'])
     parser.add_argument("-o", required=True)
 
     args = parser.parse_args(sys.argv[2:])
     if sys.argv[2:] == []:
         parser.print_usage()
         shutdown(1)
-
-
 
     norm = args.m
     counts_file = args.i
@@ -909,10 +996,12 @@ def parse_predict():
             samples = entry.keys()
 
     samples = sorted(list(samples))
-    logging.info(f'Found abundances for {len(samples)} samples in {len(genome_2_counts)} genomes')
+    logging.info(
+        f'Found abundances for {len(samples)} samples in {len(genome_2_counts)} genomes')
     for genome, counts in genome_2_counts.items():
         logging.info(f'\tProcessing genome: {genome}')
-        tmp = tempfile.NamedTemporaryFile(mode='w', suffix='.csv', delete=False, newline='')
+        tmp = tempfile.NamedTemporaryFile(
+            mode='w', suffix='.csv', delete=False, newline='')
         tmp_str = ['marker_gene_id', 'gene_length_bases'] + samples
         tmp_str = ','.join(tmp_str)
         tmp.write(f'{tmp_str}\n')
@@ -921,7 +1010,7 @@ def parse_predict():
             tmp_str = [annotation, length]
             for sample in samples:
                 val = entry[sample]
-                if val == '0': #TODO, this is a hack so that normalising doesnt produce NaN
+                if val == '0':  # TODO, this is a hack so that normalising doesnt produce NaN
                     val = '1'
                 tmp_str.append(val)
             tmp_str = ','.join(tmp_str)
@@ -930,14 +1019,17 @@ def parse_predict():
         fname = tmp.name
         tmp.close()
         genome_of = output_file + '.' + genome + '.csv'
-        results = predict_growth_state(fname, model_file, output_file = genome_of)
-        logging.info(f'\tFinished processing genome {genome}. Results written to {genome_of}')
+        results = predict_growth_state(
+            fname, model_file, output_file=genome_of)
+        logging.info(
+            f'\tFinished processing genome {genome}. Results written to {genome_of}')
 
 
 def is_gzipped(filename):
     with open(filename, 'rb') as f:
         magic = f.read(2)
     return magic == b'\x1f\x8b'
+
 
 def parse_extract():
 
@@ -955,9 +1047,9 @@ def parse_extract():
               ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
 
     # Input options
-    parser.add_argument("-f",default=None, required=True)  # input files(s) for reads in forward orientation, fastq(.gz)-formatted
+    # input files(s) for reads in forward orientation, fastq(.gz)-formatted
+    parser.add_argument("-f", default=None, required=True)
     parser.add_argument("-db", required=True, default=None)  # database
-
 
     args = parser.parse_args(sys.argv[2:])
     if sys.argv[2:] == []:
@@ -971,15 +1063,12 @@ def parse_extract():
     fd, tmp_faa_file = tempfile.mkstemp()
     os.close(fd)
 
-
     logging.info('Calling genes')
     gene_2_genome = predict_genes(genome_file, tmp_gff_file, tmp_faa_file)
-
 
     logging.info('Extracting markergenes')
     mg_2_gene = extract_mgs(tmp_faa_file)
     logging.info(f'Found {len(mg_2_gene)} / 129 markergenes')
-
 
     logging.info(f'Writing new database to {ROOT_DB_FOLDER}')
     dbfolder = pathlib.Path(ROOT_DB_FOLDER).joinpath(databasename)
@@ -1010,6 +1099,7 @@ def parse_extract():
 
     shutdown(1)
 
+
 def parse_merge():
     parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - TODO
         Version: {__version__}
@@ -1028,12 +1118,10 @@ def parse_merge():
               ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
 
     # Input options
-    parser.add_argument("-f", nargs="+",default=[], required=True)
+    parser.add_argument("-f", nargs="+", default=[], required=True)
 
     # Output options
     parser.add_argument("-o", required=True)  # output file name
-
-
 
     args = parser.parse_args(sys.argv[2:])
 
@@ -1042,27 +1130,31 @@ def parse_merge():
         parser.print_usage()
         shutdown(1)
 
-
     input_files = [pathlib.Path(el) for el in args.f]
     output_file = pathlib.Path(args.o)
 
     if len(input_files) < 2:
-        logging.error('At least 2 input files have to be submitted. Quitting...')
+        logging.error(
+            'At least 2 input files have to be submitted. Quitting...')
         shutdown(1)
 
-    logging.info(f'Starting merge routine. Merging {len(input_files)} into one')
+    logging.info(
+        f'Starting merge routine. Merging {len(input_files)} into one')
     sample_2_data = {}
     gene_entries = set()
     for input_file in sorted(input_files):
-        #logging.info(f'Reading: {input_file}')
+        # logging.info(f'Reading: {input_file}')
         samplename = str(input_file).split('/')[-1].rsplit('.')[0]
         count_data = {}
         with open(input_file) as handle:
             handle.readline()
             for line in handle:
-                [GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH, COUNT] = line.strip().split('\t')
-                gene_entries.add((GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH))
-                count_data[(GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH)] = COUNT
+                [GENOME, ANNOTATION, GENE, CHROMOSOME,
+                    LENGTH, COUNT] = line.strip().split('\t')
+                gene_entries.add(
+                    (GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH))
+                count_data[(GENOME, ANNOTATION, GENE,
+                            CHROMOSOME, LENGTH)] = COUNT
         sample_2_data[samplename] = count_data
 
     with open(output_file, 'w') as handle:
@@ -1075,15 +1167,13 @@ def parse_merge():
         for (GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH) in sorted(list(gene_entries)):
             tmp = [GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH]
             for sample in sorted_samples:
-                count = sample_2_data[sample][(GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH)]
+                count = sample_2_data[sample][(
+                    GENOME, ANNOTATION, GENE, CHROMOSOME, LENGTH)]
                 tmp.append(str(int(float(count))))
             tmp = '\t'.join(tmp)
             handle.write(f'{tmp}\n')
-    logging.info(f'Finished merge routine. Output file: {output_file.resolve()}')
-
-
-
-
+    logging.info(
+        f'Finished merge routine. Output file: {output_file.resolve()}')
 
 
 class CapitalisedHelpFormatter(argparse.HelpFormatter):
