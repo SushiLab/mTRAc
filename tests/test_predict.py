@@ -1,18 +1,18 @@
-
-
 import sys
 sys.path.append("..")
-
-
 import pandas as pd
 import pickle
 import pytest
 from pathlib import Path
 from unittest.mock import Mock, patch, mock_open
 import tempfile
-
 from growth_pred import *
 import numpy as np
+import tempfile
+
+
+# Import your function (adjust path as needed)
+from growth_pred import predict_growth_state
 
 # Import your function (adjust path as needed)
 from growth_pred import load_model
@@ -128,16 +128,6 @@ def test_load_model_feature_names_as_numpy_array(tmp_path):
     assert features == ['COG0001', 'COG0002', 'COG0003']
 
 
-import pytest
-import pandas as pd
-import numpy as np
-from pathlib import Path
-from unittest.mock import Mock, patch, MagicMock, call
-import tempfile
-import sys
-
-# Import your function (adjust path as needed)
-from growth_pred import predict_growth_state
 
 
 # ========== FIXTURES ==========
@@ -383,10 +373,8 @@ def test_predict_growth_state_saves_output(mock_load,
         model_pkl='model.pkl',
         output_file=str(output_file)
     )
-    
     # Check file was created
     assert output_file.exists()
-    
     # Load and verify
     saved_df = pd.read_table(output_file, index_col=0)
     pd.testing.assert_frame_equal(results, saved_df)
