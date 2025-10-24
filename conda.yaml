@@ -1,16 +1,16 @@
-name: GRPRED
+name: mtrac
 dependencies:
     - subread==2.1.1
     - bwa==0.7.18
     - python==3.10
     - pytest
     - pip
+    - scikit-bio
+    - scikit-learn==1.5.1
+    - pandas
+    - biopython
     - pip:
       - pyhmmer==0.10.15
       - pyrodigal==3.6.3
-      - biopython
       - pysam 
-      - pandas
-      - scikit-bio
-      - scikit-learn==1.5.1
       - fetchmgs

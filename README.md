@@ -247,3 +247,10 @@ Program: growth_pred
            -o   FILE         output file
            
 ```
+
+Example
+
+```
+python growth_pred.py merge -f $(echo $PWD/test_data/b_theta/*mgs) -o test_data/b_theta/B_theta_merged.mgs
+
+```

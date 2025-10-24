@@ -109,9 +109,9 @@ PFAM_HMM = ROOT_DB_FOLDER.joinpath('hmm/Pfam-A.hmm')
 MG129_file = ROOT_DB_FOLDER.joinpath('hmm/129MGs')
 
 TPM_MODEL_FILE = ROOT_DB_FOLDER.joinpath(
-    'models/25-07-29TPM_KNN_3comp_9neighbors_euclidean_distance.pkl')
-MG_MODEL_FILE = ROOT_DB_FOLDER.joinpath(
-    'models/25-07-29MG_KNN_3comp_9neighbors_euclidean_distance.pkl')
+    'models/25-10-21TPM_KNN_3comp_9neighbors_euclidean_distance.1.5.1.pkl')
+# MG_MODEL_FILE = ROOT_DB_FOLDER.joinpath(
+#     'models/25-07-29MG_KNN_3comp_9neighbors_euclidean_distance.pkl')
 
 
 class GpredParameters:
@@ -819,15 +819,8 @@ def load_model(pkl_file: Union[str, Path]) -> Tuple[object, list]:
         raise FileNotFoundError(f"Model file not found: {pkl_file}")
     try:
         with open(pkl_file, 'rb') as f:
-            model_data = pickle.load(f)
-        if not isinstance(model_data, dict):
-            raise ValueError("Model file must contain a dictionary")
-        required_keys = ['model', 'feature_names']
-        missing_keys = [key for key in required_keys if key not in model_data]
-        if missing_keys:
-            raise ValueError(
-                f"Model file missing required keys: {missing_keys}")
-        return model_data['model'], model_data['feature_names']
+            model = pickle.load(f)
+        return model, model.feature_names_in_.tolist()
     except Exception as e:
         raise RuntimeError(f"Failed to load model from {pkl_file}: {str(e)}")
 
@@ -837,7 +830,7 @@ def predict_growth_state(
         model_pkl: Union[str, Path],
         output_file: Union[str, Path] = None,
         norm_method: str = 'log_tpm',
-        marker_gene_length_col: str = 'gene_length_bases',
+        marker_gene_length_col: str = 'LENGTH',
         cutoff: float = 0.5,
         sep: str = '\t',
         min_counts: int = 1000,
@@ -854,7 +847,6 @@ def predict_growth_state(
 
     # Load model
     model, expected_features = load_model(model_pkl)
-
     # Load data if needed
     if isinstance(mg_counts, (str, Path)):
         mg_counts = pd.read_table(mg_counts, sep=sep, index_col=0)
@@ -864,16 +856,18 @@ def predict_growth_state(
     # Process data
     sample_totals = mg_counts[samples].sum(axis=0)
     low_count_samples = sample_totals[sample_totals < min_counts].index.tolist()
+    if len(low_count_samples) == len(samples):
+        logging.warning("None of the samples contain sufficient counts for this genome. Exiting.")
+        return None
     if low_count_samples:
         logging.info(f"Dropping {len(low_count_samples)} samples with < {min_counts} total counts")
-        mg_counts = mg_counts.drop(columns=low_count_samples)
-
+        mg_counts = mg_counts.drop(columns=low_count_samples)    
     # Ensure feature alignment
     missing_features = set(expected_features) - set(mg_counts.index)
     if len(missing_features) > max_missing_mgs:
-        logging.error("Not enough MG detected for this genome.")
-        sys.exit(1)
-    elif len(missing_features) > 0:
+        logging.warning("Not enough MG detected for this genome.")
+        return None
+    if len(missing_features) > 0:
         logging.info(
             f"Warning: Missing features found, will impute with median values: {missing_features}")
         median_values = mg_counts.median(axis=0)
@@ -890,13 +884,12 @@ def predict_growth_state(
         'Probability estimate': np.round(scores, decimals=2),
         'Classification': predictions
     }, index=mg_norm.index)
-
     results['Classification'] = results['Classification'].map({
         True: 'Growth',
         False: 'No growth'
     })
     if output_file:
-        results.to_csv(output_file)
+        results.to_csv(output_file, sep=sep)
     return results
 
 
@@ -952,8 +945,12 @@ def predict_multiple_genomes(counts_file, model_file, output_file, marker_gene_l
                                        model_file, genome_of,
                                        marker_gene_length_col=marker_gene_length_col, 
                                        norm_method=method)
-        logging.info(
-            f'Finished processing genome {genome}. Results written to {genome_of}')
+        if results is None:
+            logging.info(f'Finished processing genome {genome}. No predictions made.')
+        else:
+            logging.info(
+                f'Finished processing genome {genome}. Results written to {genome_of}')
+            
 
 
 def parse_predict():
@@ -990,7 +987,7 @@ def parse_predict():
     output_file = args.o
     logging.info(f'Parameters:')
     logging.info(f'\tInput file: {counts_file}')
-    logging.info(f'\tOutput prefix: {counts_file}')
+    logging.info(f'\tOutput prefix: {output_file}')
     logging.info(f'\tNormalising method: {norm}')
     if norm == 'MG':
         model_file = MG_MODEL_FILE
