@@ -9,7 +9,7 @@
 #          Anna Sintsova
 #          Shinichi Sunagawa
 #
-# Type "growth_pred" for usage help
+# Type "mtrac" for usage help
 #
 # Copyright (c) 2025 SunagawaLab.
 #
@@ -34,11 +34,11 @@ __author__ = ('Hans-Joachim Ruscheweyh (hansr@ethz.ch), '
               'Melanie Staeubli, '
               'Anna Sintsova, '
               'Shinichi Sunagawa')
-__version__ = '0.0.2'
-__date__ = '28 July 2025'
+__version__ = '0.0.3'
+__date__ = '27 October 2025'
 __license__ = "GPL - v3"
 __maintainer__ = "Hans-Joachim Ruscheweyh & Anna Sintsova"
-__tool_name__ = 'growth_pred'
+__tool_name__ = 'mTRAc'
 
 import csv
 import logging
@@ -600,9 +600,9 @@ def align(gpredparameter: GpredParameters) -> None:
 def parse_align():
 
     db_str = '\n'.join(['\t\t\t - ' + db for db in DATABASES])
-    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - TODO
+    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - metatranscriptomic growth classifier
     Version: {__version__}
-    TODO
+    
 
     {__tool_name__} align [options]
 
@@ -954,9 +954,9 @@ def predict_multiple_genomes(counts_file, model_file, output_file, marker_gene_l
 
 
 def parse_predict():
-    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - TODO
+    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - metatranscriptomic growth classifier
         Version: {__version__}
-        TODO
+        
 
         {__tool_name__} predict [options]
 
@@ -966,8 +966,6 @@ def parse_predict():
         Output options:   
            -o  STR          Output prefix
         
-        Algorithm options:
-           -m  STR          Normalisation method. Can be either MG or TPM. Default=TPM
 
               ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
 
@@ -988,15 +986,16 @@ def parse_predict():
     logging.info(f'Parameters:')
     logging.info(f'\tInput file: {counts_file}')
     logging.info(f'\tOutput prefix: {output_file}')
-    logging.info(f'\tNormalising method: {norm}')
-    if norm == 'MG':
-        model_file = MG_MODEL_FILE
-        method = 'mg'
-    elif norm == 'TPM':
-        model_file = TPM_MODEL_FILE
-        method = 'log_tpm'
-    else:
-        raise ValueError('Unknown norm')
+    model_file = TPM_MODEL_FILE
+    method = 'log_tpm'
+    #logging.info(f'\tNormalising method: {norm}')
+    # if norm == 'MG':
+    #     model_file = MG_MODEL_FILE
+    #     method = 'mg'
+    # elif norm == 'TPM':
+    #
+    # else:
+    #     raise ValueError('Unknown norm')
 
     # predict_multiple_genomes(counts_file, model_file, output_file, 
     #                          marker_gene_length_col='LENGTH',
@@ -1012,16 +1011,16 @@ def is_gzipped(filename):
 
 def parse_extract():
 
-    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - TODO
+    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - metatranscriptomic growth classifier
         Version: {__version__}
-        TODO
+        
 
         {__tool_name__} extract [options]
 
         Input options:
-           -f   FILE[ FILE]  input genome file. Can be gzipped
-           -db  STR          Name of Database - new database will be stored in default database 
-                             folder.
+           -f   STR          Input genome file. Can be gzipped
+           -db  STR          Name of Database - new database will 
+                             be stored in default database folder.
                              
               ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
 
@@ -1076,13 +1075,13 @@ def parse_extract():
             genome = gene_2_genome[gene]
             outhandle.write(f'{genome}\t{gene}\t{mg}\t{int(bitscore)}\n')
 
-    shutdown(1)
+    shutdown(0)
 
 
 def parse_merge():
-    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - TODO
+    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - metatranscriptomic growth classifier
         Version: {__version__}
-        TODO
+        
 
         {__tool_name__} merge [options]
 
@@ -1163,22 +1162,25 @@ class CapitalisedHelpFormatter(argparse.HelpFormatter):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - TODO
+    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - metatranscriptomic growth classifier
     Version: {__version__}
-    TODO
+    
 
     {__tool_name__} <command> [options]
 
         -- General
               extract   Extract marker genes from a genome
               
-              align     Align reads against database and quantify
-                        marker gene abundances
+              align     Align reads against a marker gene 
+                        database and quantify gene abundances
 
-              predict   Predict
-              
-              merge     Merge multiple marker gene abundances
+              merge     Merge multiple marker gene abundance files
                         into a single file
+
+              predict    Predict the growth state (Growth/No growth) 
+                         for each genome within each sample
+              
+
 
 
         Type {__tool_name__} <command> to print the help menu for a specific command

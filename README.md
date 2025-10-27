@@ -24,25 +24,28 @@ conda activate mTRAc
 
 ```
 
-$ python mtrac.py
-
-Program: mtrac -  metatranscriptomic growth classifier
+$ Program: mTRAc - metatranscriptomic growth classifier
     Version: 0.0.3
 
-    mtrac <command> [options]
 
-        -- General
-              extract   Extract marker genes from a genome
+mTRAc <command> [options]
 
-              align     Align reads against database and quantify
-                        marker gene abundances
+    -- General
+          extract   Extract marker genes from a genome
 
-              merge     Merge multiple marker gene abundances
-                        into a single file
+          align     Align reads against a marker gene
+                    database and quantify gene abundances
 
-              predict   TODO
+          merge     Merge multiple marker gene abundance files
+                    into a single file
 
-        Type mtrac <command> to print the help menu for a specific command command
+          predict    Predict the growth state (Growth/No growth)
+                     for each genome within each sample
+
+
+    Type mTRAc <command> to print the help menu for a specific command
+
+
 
 ```
 
@@ -54,15 +57,17 @@ Extracting 129 MGs from a genome:
 ```
 
 $ python mtrac.py extract
-Program: growth_pred
-        Version: 0.0.2
 
-        growth_pred extract [options]
+Program: mTRAc - metatranscriptomic growth classifier
+        Version: 0.0.3
+
+
+        mTRAc extract [options]
 
         Input options:
-           -f   FILE[ FILE]  input genome file. Can be gzipped
-           -db  STR          Name of Database - new database will be stored in default database
-                             folder.
+           -f   STR          Input genome file. Can be gzipped
+           -db  STR          Name of Database - new database will
+                             be stored in default database folder.
 
 ```
 
@@ -70,23 +75,20 @@ Example: Extracting 129 MGs from `arectalisvpi0990.CP092643.1`
 
 ```
 
-$python growth_pred.py  extract -f databases/arectalisvpi0990.CP092643.1/arectalisvpi0990.CP092643.1.fasta.gz -db updated_arectalisvpi0990
-
-
-2025-07-28,12:24:24 INFO: growth_pred tool starting
-2025-07-28,12:24:24 INFO: Calling genes
-2025-07-28,12:24:26 INFO: Extracting markergenes
-2025-07-28,12:24:29 INFO: Starting marker gene extraction from 1 protein files.
-100%|████████████████████████████| 1/1 [00:01<00:00,  1.38s/protein files]
-2025-07-28,12:24:31 INFO: Finished marker gene extraction.
-2025-07-28,12:24:31 INFO: Found 128 / 129 markergenes
-2025-07-28,12:24:31 INFO: Writing new database to growth-proxy/databases
+$python mtrac.py extract -f databases/arectalisvpi0990.CP092643.1/arectalisvpi0990.CP092643.1.fasta.gz -db updated_arectalisvpi0990
+2025-10-27,14:49:29 INFO: mTRAc tool starting
+2025-10-27,14:49:29 INFO: Calling genes
+2025-10-27,14:49:31 INFO: Extracting markergenes
+2025-10-27,14:49:34 INFO: Starting marker gene extraction from 1 protein files.
+2025-10-27,14:49:35 INFO: Finished marker gene extraction.
+2025-10-27,14:49:35 INFO: Found 128 / 129 markergenes
+2025-10-27,14:49:35 INFO: Writing new database to databases
 
 ```
 
 ## Align
 
-Align reads against a genome and quantify abundances of 129 MGs. The added `updated_arectalisvpi0990` database can be used as well as the standard databases:
+Align reads against a genome and quantify abundances of 129 MGs.
 
 
 
