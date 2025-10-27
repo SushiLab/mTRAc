@@ -1,5 +1,7 @@
 
-# Growth_Pred tool
+# mTRAc
+
+**m**eta**tra**nscriptomic growth **c**lassifier
 
 
 ## Installation:
@@ -7,11 +9,11 @@
 ```bash
 
 # Download tool
-git clone git@github.com:SushiLab/growth-proxy.git
+git clone git@github.com:SushiLab/mTRAc.git
 # create environment
-cd growth-proxy
-conda env create --name growth-proxy --file=conda.yaml
-conda activate growth-proxy
+cd mTRAc
+conda env create --name mTRAc --file=conda.yaml
+conda activate mTRAc
 
 
 ```
@@ -22,12 +24,12 @@ conda activate growth-proxy
 
 ```
 
-$ python growth_pred.py
+$ python mtrac.py
 
-Program: growth_pred - TODO
-    Version: 0.0.2
+Program: mtrac -  metatranscriptomic growth classifier
+    Version: 0.0.3
 
-    growth_pred <command> [options]
+    mtrac <command> [options]
 
         -- General
               extract   Extract marker genes from a genome
@@ -35,12 +37,12 @@ Program: growth_pred - TODO
               align     Align reads against database and quantify
                         marker gene abundances
 
-              predict   TODO
-
               merge     Merge multiple marker gene abundances
                         into a single file
 
-        Type growth_pred <command> to print the help menu for a specific command command
+              predict   TODO
+
+        Type mtrac <command> to print the help menu for a specific command command
 
 ```
 
@@ -51,7 +53,7 @@ Extracting 129 MGs from a genome:
 
 ```
 
-$ python growth_pred.py extract
+$ python mtrac.py extract
 Program: growth_pred
         Version: 0.0.2
 
