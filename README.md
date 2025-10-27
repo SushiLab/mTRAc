@@ -93,24 +93,22 @@ Align reads against a genome and quantify abundances of 129 MGs.
 
 
 ```
-python growth_pred.py align
-2025-07-28,12:25:52 INFO: growth_pred tool starting
-Program: growth_pred - TODO
-    Version: 0.0.2
-    TODO
+$ python mtrac.py align
 
-    growth_pred align [options]
+Program: mTRAc - metatranscriptomic growth classifier
+    Version: 0.0.3
+
+
+    mTRAc align [options]
 
     Input options:
        -f   FILE[ FILE]  input file(s) for reads in forward orientation, fastq(.gz)-formatted
        -r   FILE[ FILE]  input file(s) for reads in reverse orientation, fastq(.gz)-formatted
        -db  STR          genome database to use. Choices:
-			 - updated_arectalisvpi0990
-			 - arectalisvpi0990.CP092643.1
-			 - eam.CP092643.1.CP092641.1.CP092639.1
-			 - bthetavpi5482.CP092641.1
-			 - ecoliHS.CP092639.1
-
+    		 - EAM
+			 - Ecoli
+			 - Arectalis
+			 - Btheta
 
     Output options:
        -o   FILE         output file prefix. Will create 3 files:
@@ -122,19 +120,18 @@ Program: growth_pred - TODO
        -t   INT          number of threads [1]
 
 
+```
+
+Example: Quantifying 129 MGs from of `Arectalis` using the dataset `STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG`.
 
 ```
 
-Example: Quantifying 129 MGs from of `arectalisvpi0990.CP092643.1` using the dataset `STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG`.
 
-```
-
-
-$ python growth_pred.py align -f STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_subsample.1.fq.gz -r STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_subsample.2.fq.gz -db arectalisvpi0990.CP092643.1 -o STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_vs_arectalisvpi0990.CP092643.1 -t 4
+$ python mtrac.py align -f STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_subsample.1.fq.gz -r STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_subsample.2.fq.gz -db Arectalis -o STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_vs_Arectalis -t 4
 
 
 2025-07-28,11:59:36 INFO: growth_pred tool starting
-2025-07-28,11:59:36 INFO: Database arectalisvpi0990.CP092643.1 exists but is not built yet. Start building:
+2025-07-28,11:59:36 INFO: Database Arectalis exists but is not built yet. Start building:
 [bwa_index] Pack FASTA... 0.01 sec
 [bwa_index] Construct BWT for the packed sequence...
 [bwa_index] 0.40 seconds elapse.
@@ -142,14 +139,14 @@ $ python growth_pred.py align -f STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_subsample.1.
 [bwa_index] Pack forward-only FASTA... 0.01 sec
 [bwa_index] Construct SA from BWT and Occ... 0.15 sec
 [main] Version: 0.7.19-r1273
-[main] CMD: bwa index growth-proxy/databases/arectalisvpi0990.CP092643.1/arectalisvpi0990.CP092643.1.fasta
+[main] CMD: bwa index growth-proxy/databases/Arectalis/Arectalis.fasta
 [main] Real time: 0.581 sec; CPU: 0.583 sec
 2025-07-28,11:59:36 INFO: Start align command
 2025-07-28,11:59:36 INFO: 	Start alignment
-2025-07-28,11:59:36 INFO: 		Executing: bwa mem -a -t 4 growth-proxy/databases/arectalisvpi0990.CP092643.1/arectalisvpi0990.CP092643.1.fasta STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_subsample.1.fq.gz STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_subsample.2.fq.gz
+2025-07-28,11:59:36 INFO: 		Executing: bwa mem -a -t 4 growth-proxy/databases/Arectalis/Arectalis.fasta STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_subsample.1.fq.gz STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_subsample.2.fq.gz
 2025-07-28,12:00:40 INFO: 	Finished alignment. Start sorting.
 2025-07-28,12:00:58 INFO: 	Finished sorting. Start featureCounts.
-2025-07-28,12:00:58 INFO: Executing: featureCounts -O -M --fraction -t gene -a /Users/hansr/growth-proxy/databases/arectalisvpi0990.CP092643.1/arectalisvpi0990.CP092643.1.gff3 -o arectalisvpi0990.CP092643.1.fcnt -F GTF -g locus_tag -p -B --verbose arectalisvpi0990.CP092643.1.bam --countReadPairs -T 4
+2025-07-28,12:00:58 INFO: Executing: featureCounts -O -M --fraction -t gene -a /Users/hansr/growth-proxy/databases/Arectalis/Arectalis.gff3 -o Arectalis.fcnt -F GTF -g locus_tag -p -B --verbose Arectalis.bam --countReadPairs -T 4
 
         ==========     _____ _    _ ____  _____  ______          _____
         =====         / ____| |  | |  _ \|  __ \|  ____|   /\   |  __ \
@@ -163,13 +160,13 @@ $ python growth_pred.py align -f STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_subsample.1.
 ||                                                                            ||
 ||             Input files : 1 BAM file                                       ||
 ||                                                                            ||
-||                           arectalisvpi0990.CP092643.1.bam                  ||
+||                           Arectalis.bam                                    ||
 ||                                                                            ||
-||             Output file : arectalisvpi0990.CP092643.1.fcnt                 ||
-||                 Summary : arectalisvpi0990.CP092643.1.fcnt.summary         ||
+||             Output file : Arectalis.fcnt                                   ||
+||                 Summary : Arectalis.fcnt.summary                           ||
 ||              Paired-end : yes                                              ||
 ||        Count read pairs : yes                                              ||
-||              Annotation : arectalisvpi0990.CP092643.1.gff3 (GTF)           ||
+||              Annotation : Arectalis.gff3 (GTF)                             ||
 ||      Dir for temp files : ./                                               ||
 ||                                                                            ||
 ||                 Threads : 4                                                ||
@@ -182,12 +179,12 @@ $ python growth_pred.py align -f STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_subsample.1.
 
 //================================= Running ==================================\\
 ||                                                                            ||
-|| Load annotation file arectalisvpi0990.CP092643.1.gff3 ...                  ||
+|| Load annotation file Arectalis.gff3 ...                                    ||
 ||    Features : 3283                                                         ||
 ||    Meta-features : 3283                                                    ||
 ||    Chromosomes/contigs : 1                                                 ||
 ||                                                                            ||
-|| Process BAM file arectalisvpi0990.CP092643.1.bam...                        ||
+|| Process BAM file Arectalis.bam...                                          ||
 ||    Paired-end reads are included.                                          ||
 ||    Total alignments : 4619528                                              ||
 ||    Successfully assigned alignments : 4428247 (95.9%)                      ||
@@ -196,14 +193,13 @@ $ python growth_pred.py align -f STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_subsample.1.
 || Write the final count table.                                               ||
 || Write the read assignment summary.                                         ||
 ||                                                                            ||
-|| Summary of counting results can be found in file "arectalisvpi0990.CP0926  ||
-|| 43.1.fcnt.summary"                                                         ||
+|| Summary of counting results can be found in file "Arectalis.summary"       ||
 ||                                                                            ||
 \\============================================================================//
 
 2025-07-28,12:01:01 INFO: 	Finished featureCounts. Start marker gene extraction.
 2025-07-28,12:01:01 INFO: 	Finished marker gene extraction.
-2025-07-28,12:01:01 INFO: Output file: STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_vs_arectalisvpi0990.CP092643.1.mgs
+2025-07-28,12:01:01 INFO: Output file: STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_vs_Arectalis.mgs
 2025-07-28,12:01:01 INFO: Finished align command
 
 ```
@@ -212,17 +208,17 @@ The align command will produce three files of which the *mgs file is the primary
 
 ```
 
-head -n 10 STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_vs_arectalisvpi0990.CP092643.1.mgs
+head -n 10 STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG_vs_Arectalis.mgs
 #GENOME	ANNOTATION	GENE	CHROMOSOME	LENGTH	COUNT
-arectalisvpi0990.CP092643.1	TIGR00362	MIO91_00005	CP092643.1	1362	2111
-arectalisvpi0990.CP092643.1	TIGR00663	MIO91_00010	CP092643.1	1113	1732.50
-arectalisvpi0990.CP092643.1	TIGR01059	MIO91_00025	CP092643.1	1938	3078.83
-arectalisvpi0990.CP092643.1	TIGR01063	MIO91_00030	CP092643.1	2508	4110.33
-arectalisvpi0990.CP092643.1	TIGR01146	MIO91_00570	CP092643.1	861	1622.50
-arectalisvpi0990.CP092643.1	TIGR01039	MIO91_00575	CP092643.1	1392	2406.83
-arectalisvpi0990.CP092643.1	TIGR00755	MIO91_01105	CP092643.1	867	1555.67
-arectalisvpi0990.CP092643.1	TIGR00420	MIO91_01410	CP092643.1	1089	1769.50
-arectalisvpi0990.CP092643.1	TIGR02397	MIO91_01495	CP092643.1	1572	2724.00
+Arectalis	TIGR00362	MIO91_00005	CP092643.1	1362	2111
+Arectalis	TIGR00663	MIO91_00010	CP092643.1	1113	1732.50
+Arectalis	TIGR01059	MIO91_00025	CP092643.1	1938	3078.83
+Arectalis	TIGR01063	MIO91_00030	CP092643.1	2508	4110.33
+Arectalis	TIGR01146	MIO91_00570	CP092643.1	861	1622.50
+Arectalis	TIGR01039	MIO91_00575	CP092643.1	1392	2406.83
+Arectalis	TIGR00755	MIO91_01105	CP092643.1	867	1555.67
+Arectalis	TIGR00420	MIO91_01410	CP092643.1	1089	1769.50
+Arectalis	TIGR02397	MIO91_01495	CP092643.1	1572	2724.00
 
 ```
 
@@ -232,13 +228,13 @@ The merge command is used to combine multiple marker gene abundance files (.mgs)
 
 ```
 
-$python growth_pred.py merge
+$ python mtrac.py merge
 
-Program: growth_pred 
-        Version: 0.0.2
-        TODO
+Program: mTRAc - metatranscriptomic growth classifier
+        Version: 0.0.3
 
-        growth_pred merge [options]
+
+        mTRAc merge [options]
 
         Input options:
            -f   FILE[ FILE]  input files for merging. Have to be at least 2 output files
@@ -247,24 +243,21 @@ Program: growth_pred
 
         Output options:
            -o   FILE         output file
-           
 ```
 
 Example
 
 ```
-growth_pred merge -f sample1.mgs sample2.mgs sample3.mgs -o merged_counts.tsv
-
+$ python mtrac.py merge -f sample1.mgs sample2.mgs sample3.mgs -o merged_counts.tsv
 ```
 
-Output Fromat Example:
+Output Format Example:
 
 ```
 #GENOME	ANNOTATION	GENE	CHROMOSOME	LENGTH	sample1	sample2	sample3
-CP092639.1	COG0012	MJ392_00005	CP092639.1	1404	1028	1502	987
-CP092639.1	COG0016	MJ392_00006	CP092639.1	1000	500	800	1200
+Arectalis	COG0012	MJ392_00005	CP092639.1	1404	1028	1502	 987
+Arectalis	COG0016	MJ392_00006	CP092639.1	1000	 500	 800	1200
 ...
-
 ```
 
 ## Predict
@@ -274,23 +267,19 @@ The predict command uses the merged marker gene count data to predict the growth
 ### Usage
 
 ```
-growth_pred predict [options]
-2025-10-24,14:25:11 INFO: growth_pred tool starting
-Program: growth_pred - TODO
-        Version: 0.0.2
-        TODO
+$ python mtrac.py predict
 
-        growth_pred predict [options]
+Program: mTRAc - metatranscriptomic growth classifier
+        Version: 0.0.3
+
+
+        mTRAc predict [options]
 
         Input options:
            -i   FILE        Input CSV file with count(s) produced by extract/merge functions.
 
-        Output options:   
+        Output options:
            -o  STR          Output prefix
-        
-        Algorithm options:
-           -m  STR          Normalisation method. Can be either MG or TPM. Default=TPM
-
 
 ```
 
@@ -299,17 +288,16 @@ Program: growth_pred - TODO
 Use the merged file from the previous example (merged_counts.tsv) and the default TPM normalisation method.
 
 ```
-growth_pred predict -i merged_counts.tsv -m TPM -o growth_predictions
-
+python mtrac.py predict -i merged_counts.tsv  -o growth_predictions
 ```
 
 **Output File Format**:
 
 ```
-Sample	Probability estimate	Classification
-sample1	0.85	Growth
-sample2	0.12	No growth
-sample3	0.55	Growth
+ Sample	Probability estimate	Classification
+sample1	                0.85	        Growth
+sample2	                0.12	     No Growth
+sample3	                0.55	        Growth
 
 ```
 
