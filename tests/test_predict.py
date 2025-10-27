@@ -421,7 +421,7 @@ def test_predict_multiple_genomes_regression(tmpdir):
     its output to the golden output file created from the original implementation.
     """
     # Set up input and output paths
-    input_file = Path(__file__).parent /"B_theta_merged.mgs.gz"
+    input_file = Path(__file__).parent /"Btheta_merged.mgs.gz"
     test_output_file = tmpdir.join("/test_output")
     test_output_genome_file = tmpdir.join("test_output.bthetavpi5482.CP092641.1.csv")
 
