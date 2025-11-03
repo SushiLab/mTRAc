@@ -1078,6 +1078,105 @@ def parse_extract():
     shutdown(0)
 
 
+def parse_combine():
+    db_str = '\n'.join(['\t\t\t\t - ' + db for db in DATABASES])
+    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - metatranscriptomic growth classifier
+        Version: {__version__}
+
+
+        {__tool_name__} combine [options]
+
+        Input options:
+           -i   STR [STR ...]   Names of databases that should be 
+                                combined. Choices:
+{db_str}       
+           -db  STR             Name of Database - new database will 
+                                be stored in default database folder.
+
+              ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
+
+    # Input options
+    # input files(s) for reads in forward orientation, fastq(.gz)-formatted
+    parser.add_argument("-i", nargs="+", required=True)
+    parser.add_argument("-db", required=True, default=None)  # database
+
+    args = parser.parse_args(sys.argv[2:])
+    if sys.argv[2:] == []:
+        parser.print_usage()
+        shutdown(1)
+
+    databases = args.i
+    databasename = args.db
+    if len(databases) == 1:
+        logging.error(f'Only one database is selected. Can only combined >  1 databases.')
+        shutdown(1)
+
+    for database in databases:
+        if database not in DATABASES:
+            logging.error(f'Database {database} not known.')
+            shutdown(1)
+    if len(databases) != len(set(databases)):
+        logging.error(f'Cannot select databases multiple times.')
+        shutdown(1)
+
+    if databasename in DATABASES:
+        logging.info(f'Database name {databasename} already exists. Pick a different name.')
+        shutdown(1)
+
+
+    dbfolder = pathlib.Path(ROOT_DB_FOLDER).joinpath(databasename)
+    dbfolder.mkdir(parents=True, exist_ok=True)
+    dest_genome_file = dbfolder.joinpath(f'{databasename}.fasta.gz')
+    dest_map_file = dbfolder.joinpath(f'{databasename}.map.gz')
+    dest_gff_file = dbfolder.joinpath(f'{databasename}.gff3.gz')
+
+    with gzip.open(dest_genome_file, 'wt') as genome_outhandle, gzip.open(dest_map_file, 'wt') as map_outhandle, gzip.open(dest_gff_file, 'wt') as gff_outhandle:
+
+        databases = sorted(databases)
+
+        # test if databases can be combined
+        gene_name_2_databases = collections.defaultdict(list)
+        for database in databases:
+            with gzip.open(pathlib.Path(ROOT_DB_FOLDER).joinpath(database).joinpath(f'{database}.map.gz'), 'rt') as inhandle:
+                for line in inhandle:
+                    gene_name_2_databases[line.strip().split('\t')[1]].append(database)
+
+        collisions = {}
+        for gene_name, in_databases in gene_name_2_databases.items():
+            if len(in_databases) > 1:
+                collisions[gene_name] = in_databases
+        if len(collisions) != 0:
+            logging.error(f'There are {len(collisions)} gene names appear multiple times in submitted databases.')
+            for gene_name, in_databases in collisions.items():
+                in_databases = ','.join(in_databases)
+                logging.error(f'Gene={gene_name} --> {in_databases}.')
+            shutdown(1)
+
+
+        # map
+        logging.info(f'Writing mapping file: {dest_map_file}')
+        for database in databases:
+            with gzip.open(pathlib.Path(ROOT_DB_FOLDER).joinpath(database).joinpath(f'{database}.map.gz'), 'rt') as inhandle:
+                for line in inhandle:
+                    map_outhandle.write(line)
+        # gff
+        logging.info(f'Writing gff3 file: {dest_gff_file}')
+        for database in databases:
+            with gzip.open(pathlib.Path(ROOT_DB_FOLDER).joinpath(database).joinpath(f'{database}.gff3.gz'), 'rt') as inhandle:
+                for line in inhandle:
+                    gff_outhandle.write(line)
+
+        # fasta
+        logging.info(f'Writing fasta file: {dest_genome_file}')
+        for database in databases:
+            with gzip.open(pathlib.Path(ROOT_DB_FOLDER).joinpath(database).joinpath(f'{database}.fasta.gz'), 'rt') as inhandle:
+                for line in inhandle:
+                    genome_outhandle.write(line)
+
+
+    shutdown(0)
+
+
 def parse_merge():
     parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - metatranscriptomic growth classifier
         Version: {__version__}
@@ -1171,6 +1270,9 @@ if __name__ == '__main__':
         -- General
               extract   Extract marker genes from a genome
               
+              combine   Merge individual databases into one
+                        comprehensive database
+              
               align     Align reads against a marker gene 
                         database and quantify gene abundances
 
@@ -1187,7 +1289,7 @@ if __name__ == '__main__':
         ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
 
     parser.add_argument('command',
-                        choices=["align", "predict", "merge", 'extract'])
+                        choices=["align", "predict", "merge", 'extract', 'combine'])
 
     args: argparse.Namespace = parser.parse_args(sys.argv[1:2])
     startup()
@@ -1199,6 +1301,8 @@ if __name__ == '__main__':
         parse_extract()
     elif args.command == 'merge':
         parse_merge()
+    elif args.command == 'combine':
+        parse_combine()
     else:
         parser.print_usage()
         print(f'Unrecognized command {args}')
