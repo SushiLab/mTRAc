@@ -34,8 +34,8 @@ __author__ = ('Hans-Joachim Ruscheweyh (hansr@ethz.ch), '
               'Melanie Staeubli, '
               'Anna Sintsova, '
               'Shinichi Sunagawa')
-__version__ = '0.0.3'
-__date__ = '27 October 2025'
+__version__ = '0.0.4'
+__date__ = '04 November 2025'
 __license__ = "GPL - v3"
 __maintainer__ = "Hans-Joachim Ruscheweyh & Anna Sintsova"
 __tool_name__ = 'mTRAc'
@@ -608,7 +608,9 @@ def parse_align():
 
     Input options:
        -f   FILE[ FILE]  input file(s) for reads in forward orientation, fastq(.gz)-formatted
+       
        -r   FILE[ FILE]  input file(s) for reads in reverse orientation, fastq(.gz)-formatted
+       
        -db  STR          genome database to use. Choices:
     {db_str}
                             
@@ -1019,6 +1021,7 @@ def parse_extract():
 
         Input options:
            -f   STR          Input genome file. Can be gzipped
+           
            -db  STR          Name of Database - new database will 
                              be stored in default database folder.
                              
@@ -1089,7 +1092,8 @@ def parse_combine():
         Input options:
            -i   STR [STR ...]   Names of databases that should be 
                                 combined. Choices:
-{db_str}       
+{db_str}
+       
            -db  STR             Name of Database - new database will 
                                 be stored in default database folder.
 
@@ -1267,23 +1271,25 @@ if __name__ == '__main__':
 
     {__tool_name__} <command> [options]
 
-        -- General
-              extract   Extract marker genes from a genome
-              
-              combine   Merge individual databases into one
+   	 -- Database
+    
+            extract   Extract marker genes from a genome
+          
+            combine   Merge individual databases into one
                         comprehensive database
-              
-              align     Align reads against a marker gene 
+                    
+   	 -- Quantification
+    
+            align     Align reads against a marker gene 
                         database and quantify gene abundances
 
-              merge     Merge multiple marker gene abundance files
+            merge     Merge multiple marker gene abundance files
                         into a single file
 
-              predict    Predict the growth state (Growth/No growth) 
-                         for each genome within each sample
-              
+   	 -- Prediction
 
-
+            predict    Predict the growth state (Growth/No growth)
+                        for each genome within each sample
 
         Type {__tool_name__} <command> to print the help menu for a specific command
         ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
