@@ -10,7 +10,7 @@ dependencies:
     - pandas
     - biopython
     - pip:
-      - pyhmmer==0.10.15
+      - pyhmmer==0.11.2
       - pyrodigal==3.6.3
       - pysam 
-      - fetchmgs
+      - fetchmgs==2.1.1
