@@ -34,8 +34,8 @@ __author__ = ('Hans-Joachim Ruscheweyh (hansr@ethz.ch), '
               'Melanie Staeubli, '
               'Anna Sintsova, '
               'Shinichi Sunagawa')
-__version__ = '0.0.4'
-__date__ = '04 November 2025'
+__version__ = '0.0.5'
+__date__ = '22 November 2025'
 __license__ = "GPL - v3"
 __maintainer__ = "Hans-Joachim Ruscheweyh & Anna Sintsova"
 __tool_name__ = 'mTRAc'
@@ -73,7 +73,7 @@ SIDENTIFIER = 'S'
 ROOT_DB_FOLDER = pathlib.Path(__file__).resolve().parent.joinpath('databases')
 
 
-def detect_databases():
+def detect_databases(DATABASES):
     '''Searches through the default database
     location and detects databases based on
     their files. A database is detected as
@@ -88,7 +88,7 @@ def detect_databases():
     '''
     db_folders = [str(db).split('/')[-2]
                   for db in ROOT_DB_FOLDER.glob('*/*fasta.gz')]
-    valid_dbs = []
+    DATABASES.clear()
     for db_folder in db_folders:
         fastagz_file = ROOT_DB_FOLDER.joinpath(
             db_folder).joinpath(db_folder + '.fasta.gz')
@@ -98,12 +98,12 @@ def detect_databases():
             db_folder).joinpath(db_folder + '.map.gz')
 
         if fastagz_file.exists() and gff3gz_file.exists() and mapgz_file.exists():
-            valid_dbs.append(db_folder)
-
-    return valid_dbs
+            DATABASES.append(db_folder)
 
 
-DATABASES = detect_databases()
+
+DATABASES = []
+detect_databases(DATABASES)
 TIGRFAM_HMM = ROOT_DB_FOLDER.joinpath('hmm/tigrfam.hmm')
 PFAM_HMM = ROOT_DB_FOLDER.joinpath('hmm/Pfam-A.hmm')
 MG129_file = ROOT_DB_FOLDER.joinpath('hmm/129MGs')
@@ -113,6 +113,43 @@ TPM_MODEL_FILE = ROOT_DB_FOLDER.joinpath(
 # MG_MODEL_FILE = ROOT_DB_FOLDER.joinpath(
 #     'models/25-07-29MG_KNN_3comp_9neighbors_euclidean_distance.pkl')
 
+
+
+def index_database(db_name):
+
+    if db_name not in DATABASES:
+        logging.error(f'Unknown database: {db_name}. Quitting ...')
+        shutdown(1)
+    marker_db_prepapred = ROOT_DB_FOLDER.joinpath(
+        db_name).joinpath(db_name + '.prepared')
+    fastafile_gz = ROOT_DB_FOLDER.joinpath(
+        db_name).joinpath(db_name + '.fasta.gz')
+    fastafile = ROOT_DB_FOLDER.joinpath(
+        db_name).joinpath(db_name + '.fasta')
+    mapfile_gz = ROOT_DB_FOLDER.joinpath(
+        db_name).joinpath(db_name + '.map.gz')
+    mapfile = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.map')
+    gff3file_gz = ROOT_DB_FOLDER.joinpath(
+        db_name).joinpath(db_name + '.gff3.gz')
+    gff3file = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.gff3')
+
+    if not marker_db_prepapred.exists():
+        logging.info(
+            f'Database {db_name} exists but is not built yet. Start building: ')
+        for fgz, f in [(fastafile_gz, fastafile), (mapfile_gz, mapfile), (gff3file_gz, gff3file)]:
+            with gzip.open(fgz, 'rb') as f_in:
+                with open(f, 'wb') as f_out:
+                    shutil.copyfileobj(f_in, f_out)
+
+        try:
+            subprocess.check_call(f'bwa index {fastafile}', shell=True)
+        except subprocess.CalledProcessError as e:
+            logging.error(
+                'Command {} failed with message:\t{}'.format(e.cmd, e.stderr))
+            shutdown(1)
+        marker_db_prepapred.touch()
+    else:
+        logging.info(f'Index of database {db_name} already exists.')
 
 class GpredParameters:
     _forward_files: List[pathlib.Path] = []
@@ -190,20 +227,8 @@ class GpredParameters:
         gff3file = ROOT_DB_FOLDER.joinpath(db_name).joinpath(db_name + '.gff3')
 
         if not marker_db_prepapred.exists():
-            logging.info(
-                f'Database {db_name} exists but is not built yet. Start building: ')
-            for fgz, f in [(fastafile_gz, fastafile), (mapfile_gz, mapfile), (gff3file_gz, gff3file)]:
-                with gzip.open(fgz, 'rb') as f_in:
-                    with open(f, 'wb') as f_out:
-                        shutil.copyfileobj(f_in, f_out)
-
-            try:
-                subprocess.check_call(f'bwa index {fastafile}', shell=True)
-            except subprocess.CalledProcessError as e:
-                logging.error(
-                    'Command {} failed with message:\t{}'.format(e.cmd, e.stderr))
-                shutdown(1)
-            marker_db_prepapred.touch()
+            logging.error(f'Database {db_name} exists but is not built yet. Use "mtrac index {db_name}"')
+            shutdown(1)
 
         self._db_genome_file = fastafile
         self._db_gff_file = gff3file
@@ -1078,6 +1103,9 @@ def parse_extract():
             genome = gene_2_genome[gene]
             outhandle.write(f'{genome}\t{gene}\t{mg}\t{int(bitscore)}\n')
 
+    detect_databases(DATABASES)
+    index_database(databasename)
+
     shutdown(0)
 
 
@@ -1177,8 +1205,53 @@ def parse_combine():
                 for line in inhandle:
                     genome_outhandle.write(line)
 
+    detect_databases(DATABASES)
+    index_database(databasename)
 
     shutdown(0)
+
+
+def parse_index():
+    db_str = '\n'.join(['\t\t\t - ' + db for db in DATABASES])
+    parser = argparse.ArgumentParser(usage=f'''Program: {__tool_name__} - metatranscriptomic growth classifier
+    Version: {__version__}
+
+
+    {__tool_name__} index [options]
+
+    Input options:
+        -db  STR          genome database to index. Choices:
+    {db_str}
+
+
+
+              ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
+
+    # Input options
+    parser.add_argument("-db", required=True)
+
+
+    args = parser.parse_args(sys.argv[2:])
+
+    # print usage and exit if no arguments are passed
+    if sys.argv[2:] == []:
+        parser.print_usage()
+        shutdown(1)
+
+    database_name = args.db
+    index_database(database_name)
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 def parse_merge():
@@ -1253,6 +1326,9 @@ def parse_merge():
                 tmp.append(str(int(float(count))))
             tmp = '\t'.join(tmp)
             handle.write(f'{tmp}\n')
+
+
+
     logging.info(
         f'Finished merge routine. Output file: {output_file.resolve()}')
 
@@ -1274,9 +1350,13 @@ if __name__ == '__main__':
    	 -- Database
     
             extract   Extract marker genes from a genome
+                        and create index
           
             combine   Merge individual databases into one
-                        comprehensive database
+                        comprehensive database and create
+                        index
+            
+            index     Index a database     
                     
    	 -- Quantification
     
@@ -1295,7 +1375,7 @@ if __name__ == '__main__':
         ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
 
     parser.add_argument('command',
-                        choices=["align", "predict", "merge", 'extract', 'combine'])
+                        choices=["align", "predict", "merge", 'extract', 'combine', 'index'])
 
     args: argparse.Namespace = parser.parse_args(sys.argv[1:2])
     startup()
@@ -1309,6 +1389,8 @@ if __name__ == '__main__':
         parse_merge()
     elif args.command == 'combine':
         parse_combine()
+    elif args.command == 'index':
+        parse_index()
     else:
         parser.print_usage()
         print(f'Unrecognized command {args}')
