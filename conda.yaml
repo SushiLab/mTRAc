@@ -11,6 +11,6 @@ dependencies:
     - biopython
     - pip:
       - pyhmmer==0.11.2
-      - pyrodigal==3.6.3
+      - pyrodigal==3.6.3.post1
       - pysam 
       - fetchmgs==2.1.2
