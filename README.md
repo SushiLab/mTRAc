@@ -25,7 +25,7 @@ conda activate mTRAc
 ```
 
 $ Program: mTRAc - metatranscriptomic growth classifier
-    Version: 0.0.4
+    Version: 0.0.5
 
 
 mTRAc <command> [options]
@@ -33,9 +33,13 @@ mTRAc <command> [options]
    	 -- Database
     
           extract   Extract marker genes from a genome
-          
+                    and create index
+
           combine   Merge individual databases into one
-                    comprehensive database
+                    comprehensive database and create
+                    index
+
+          index     Index a database
                     
    	 -- Quantification
     
@@ -67,7 +71,7 @@ $ python mtrac.py extract
 
 
 Program: mTRAc - metatranscriptomic growth classifier
-        Version: 0.0.4
+        Version: 0.0.5
 
 
         mTRAc extract [options]
@@ -107,7 +111,7 @@ Combine existing databases into one database (e.g. `Arectalis`, `Btheta` and `Ec
 $ python mtrac.py combine
 2025-11-04,08:21:34 INFO: mTRAc tool starting
 Program: mTRAc - metatranscriptomic growth classifier
-        Version: 0.0.4
+        Version: 0.0.5
 
         mTRAc combine [options]
 
@@ -139,6 +143,52 @@ python mtrac.py combine -i Ecoli Arectalis -db Ecoli_Arectalis
 ```
 
 
+
+## Index
+
+Indexes an existing database - Needed only for downloaded databases.
+
+
+
+```
+$ python mtrac.py index
+
+Program: mTRAc - metatranscriptomic growth classifier
+    Version: 0.0.5
+
+    mTRAc index [options]
+
+    Input options:
+        -db  STR          genome database to index. Choices:
+    			 - EAM
+                 - Ecoli
+                 - Arectalis
+                 - Btheta
+
+
+```
+
+### Index Example:
+
+
+
+
+```
+python mtrac.py index -db Arectalis
+2025-11-22,17:41:32 INFO: mTRAc tool starting
+2025-11-22,17:41:32 INFO: Database Arectalis exists but is not built yet. Start building:
+[bwa_index] Pack FASTA... 0.01 sec
+[bwa_index] Construct BWT for the packed sequence...
+[bwa_index] 0.40 seconds elapse.
+[bwa_index] Update BWT... 0.01 sec
+[bwa_index] Pack forward-only FASTA... 0.01 sec
+[bwa_index] Construct SA from BWT and Occ... 0.12 sec
+[main] Version: 0.7.18-r1243-dirty
+[main] CMD: bwa index mTRAc/databases/Arectalis/Arectalis.fasta
+[main] Real time: 0.556 sec; CPU: 0.562 sec
+2025-11-22,17:41:33 INFO: mTRAc tool shutting down with exitcode 0
+```
+
  
 
 ## Align
@@ -153,7 +203,7 @@ Align short read sequencing data against a marker gene database and quantify the
 $ python mtrac.py align
 
 Program: mTRAc - metatranscriptomic growth classifier
-    Version: 0.0.4
+    Version: 0.0.5
 
 
     mTRAc align [options]
@@ -290,7 +340,7 @@ The merge command is used to combine multiple marker gene abundance files (.mgs)
 $ python mtrac.py merge
 
 Program: mTRAc - metatranscriptomic growth classifier
-        Version: 0.0.4
+        Version: 0.0.5
 
 
         mTRAc merge [options]
@@ -329,7 +379,7 @@ The predict command uses the merged marker gene count data to predict the growth
 $ python mtrac.py predict
 
 Program: mTRAc - metatranscriptomic growth classifier
-        Version: 0.0.4
+        Version: 0.0.5
 
 
         mTRAc predict [options]
