@@ -164,6 +164,56 @@ class GpredParameters:
     _db_genome_file = None
     _db_gff_file = None
     _db_map_file = None
+    _min_length: int = 45
+    _min_perc_id: float = 97.0
+    _min_qcov: float = 80.0
+    _bwa_min_score: Union[int, None] = None
+    _max_read_length: Union[int, None] = None
+
+    def set_filter_parameters(self, min_length: int = 45, min_perc_id: float = 97.0,
+                              min_qcov: float = 80.0, bwa_min_score: Union[int, None] = None) -> None:
+        """Set the alignment filter thresholds.
+
+        Params:
+            min_length: minimal alignment length (>= 1)
+            min_perc_id: minimal percent identity (0-100)
+            min_qcov: minimal query coverage (0-100)
+            bwa_min_score: minimal alignment score passed to bwa mem -T
+                (>= 0). None keeps the bwa default (30).
+        """
+        if min_length < 1:
+            logging.error(f'--min-length has to be at least 1 (got {min_length}). Quitting ...')
+            shutdown(1)
+        if not 0.0 <= min_perc_id <= 100.0:
+            logging.error(f'--min-perc-id has to be between 0 and 100 (got {min_perc_id}). Quitting ...')
+            shutdown(1)
+        if not 0.0 <= min_qcov <= 100.0:
+            logging.error(f'--min-qcov has to be between 0 and 100 (got {min_qcov}). Quitting ...')
+            shutdown(1)
+        if bwa_min_score is not None and bwa_min_score < 0:
+            logging.error(f'--bwa-min-score has to be at least 0 (got {bwa_min_score}). Quitting ...')
+            shutdown(1)
+        self._min_length = min_length
+        self._min_perc_id = min_perc_id
+        self._min_qcov = min_qcov
+        self._bwa_min_score = bwa_min_score
+        if self._max_read_length is not None and self._max_read_length < min_length:
+            logging.warning(
+                f'Reads are at most {self._max_read_length} bp long (first 1000 reads) but '
+                f'--min-length is {min_length}. All alignments will be filtered out. '
+                f'Lower --min-length (and possibly --bwa-min-score) for short reads.')
+
+    def get_min_length(self) -> int:
+        return self._min_length
+
+    def get_min_perc_id(self) -> float:
+        return self._min_perc_id
+
+    def get_min_qcov(self) -> float:
+        return self._min_qcov
+
+    def get_bwa_min_score(self) -> Union[int, None]:
+        return self._bwa_min_score
 
     def get_mgs_file(self):
         self._mgs_file.parent.mkdir(exist_ok=True, parents=True)
@@ -352,6 +402,13 @@ class GpredParameters:
         of.close()
         return reads
 
+    def _update_max_read_length(self, reads: List[Tuple[str, str]]) -> None:
+        if len(reads) == 0:
+            return
+        max_len = max(len(seq) for _, seq in reads)
+        if self._max_read_length is None or max_len > self._max_read_length:
+            self._max_read_length = max_len
+
     def set_read_files(self, forward_files: List[pathlib.Path], reverse_files: List[pathlib.Path],
                        unpaired_files: List[pathlib.Path], check_files: bool = True) -> None:
         """ Define set of read files
@@ -401,6 +458,7 @@ class GpredParameters:
             for (r1_file, r2_file) in zip(forward_files, reverse_files):
                 r1_reads = self.get_first_1000_reads(r1_file)
                 r2_reads = self.get_first_1000_reads(r2_file)
+                self._update_max_read_length(r1_reads + r2_reads)
                 r1_header = set([r[0] for r in r1_reads])
                 r2_header = set([r[0] for r in r2_reads])
                 if len(r1_header.symmetric_difference(r2_header)) != 0:
@@ -414,6 +472,7 @@ class GpredParameters:
 
             for u_file in unpaired_files:
                 u_reads = self.get_first_1000_reads(u_file)
+                self._update_max_read_length(u_reads)
         if len(forward_files) != 0 and len(unpaired_files) != 0:
             logging.error(
                 'Submit either paired end or single-end files. A combination is not valid. Quitting ...')
@@ -514,11 +573,17 @@ def align(gpredparameter: GpredParameters) -> None:
     logging.info(f'Start align command')
     temp_bam_file = gpredparameter.get_temporary_alignment_file()
     temp_bam_file_handle = None
+    bwa_min_score = gpredparameter.get_bwa_min_score()
+    logging.info(f'\tAlignment filters: min_length={gpredparameter.get_min_length()}, '
+                 f'min_perc_id={gpredparameter.get_min_perc_id()}, '
+                 f'min_qcov={gpredparameter.get_min_qcov()}, '
+                 f'bwa_min_score={bwa_min_score if bwa_min_score is not None else "bwa default (30)"}')
+    bwa_score_option: str = f' -T {bwa_min_score}' if bwa_min_score is not None else ''
     logging.info(f'\tStart alignment')
     if True:  # just for debugging so that I can run fcnt without alignment first
         if gpredparameter.is_paired_mode():
             for (r1_file, r2_file) in gpredparameter.yield_paired_read_files():
-                bwa_command: str = f'bwa mem -a -t {gpredparameter.get_threads()} {gpredparameter.get_bwa_index()} {r1_file} {r2_file}'
+                bwa_command: str = f'bwa mem -a{bwa_score_option} -t {gpredparameter.get_threads()} {gpredparameter.get_bwa_index()} {r1_file} {r2_file}'
                 logging.info(f'\t\tExecuting: {bwa_command}')
                 process = subprocess.Popen(
                     bwa_command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -527,7 +592,10 @@ def align(gpredparameter: GpredParameters) -> None:
                     temp_bam_file_handle = pysam.AlignmentFile(
                         temp_bam_file, "wbu", header=in_bam_file_handle.header.to_dict())
                 total_records, returned_records = filter_bam(
-                    in_bam_file_handle, temp_bam_file_handle)
+                    in_bam_file_handle, temp_bam_file_handle,
+                    minlength=gpredparameter.get_min_length(),
+                    min_perc_id=gpredparameter.get_min_perc_id(),
+                    min_qcov=gpredparameter.get_min_qcov())
                 process.stdout.close()
                 return_code: int = process.wait()
                 if return_code != 0:
@@ -539,7 +607,7 @@ def align(gpredparameter: GpredParameters) -> None:
                         f'No alignments left after filtering. Using the correct database? Quitting ...')
                     shutdown(1)
                 if (returned_records * 100.0) / total_records < 50.0:
-                    logging.warn(
+                    logging.warning(
                         f'<50% of the alignments make it through the filter. Aligning against the correct database?')
         else:
             logging.info('Single-end mode not implemented yet. Quitting ...')
@@ -647,6 +715,19 @@ def parse_align():
 
     Algorithm options:
        -t   INT          number of threads [1]
+
+       --min-length INT       minimal alignment length [45]
+
+       --min-perc-id FLOAT    minimal percent identity of an alignment (0-100) [97.0]
+
+       --min-qcov FLOAT       minimal query coverage of an alignment (0-100) [80.0]
+
+       --bwa-min-score INT    minimal alignment score reported by bwa mem
+                              (bwa mem -T) [bwa default: 30]
+
+       Short reads (< 45 bp) are removed with the default settings. For
+       30 bp reads use e.g. --min-length 25 --bwa-min-score 20. Note that
+       a single mismatch in a 30 bp alignment is 96.7% identity.
           ''', formatter_class=CapitalisedHelpFormatter, add_help=False)
 
     # Input options
@@ -659,6 +740,11 @@ def parse_align():
     parser.add_argument("-db", required=True, choices=DATABASES)  # database
     parser.add_argument("-o", required=True)  # output file name
     parser.add_argument("-t", type=int, default=1)  # number of threads
+    # alignment filters
+    parser.add_argument("--min-length", type=int, default=45)
+    parser.add_argument("--min-perc-id", type=float, default=97.0)
+    parser.add_argument("--min-qcov", type=float, default=80.0)
+    parser.add_argument("--bwa-min-score", type=int, default=None)
 
     args = parser.parse_args(sys.argv[2:])
     if sys.argv[2:] == []:
@@ -680,6 +766,10 @@ def parse_align():
     gpredparameters.set_alignment_file(
         align_bam_file, align_fcnt_file, align_mgs_file, required_to_exist=False)
     gpredparameters.set_threads(threads)
+    gpredparameters.set_filter_parameters(min_length=args.min_length,
+                                          min_perc_id=args.min_perc_id,
+                                          min_qcov=args.min_qcov,
+                                          bwa_min_score=args.bwa_min_score)
     gpredparameters.set_db_name(db)
     align(gpredparameters)
 

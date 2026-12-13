@@ -230,7 +230,32 @@ Program: mTRAc - metatranscriptomic growth classifier
     Algorithm options:
        -t   INT          number of threads [1]
 
+       --min-length INT       minimal alignment length [45]
+
+       --min-perc-id FLOAT    minimal percent identity of an alignment (0-100) [97.0]
+
+       --min-qcov FLOAT       minimal query coverage of an alignment (0-100) [80.0]
+
+       --bwa-min-score INT    minimal alignment score reported by bwa mem
+                              (bwa mem -T) [bwa default: 30]
+
 ```
+
+### Short reads
+
+By default, alignments shorter than 45 bp are discarded, so reads shorter than that (e.g. 30 bp) produce no counts and `align` stops with `No alignments left after filtering`. Two thresholds need lowering for short reads:
+
+- `--min-length`: mTRAc's own minimal alignment length.
+- `--bwa-min-score`: bwa mem's minimal alignment score (`-T`, default 30). A perfect 30 bp match scores 30; one mismatch drops it to 25, which bwa would not report.
+
+Also keep in mind that at 30 bp a single mismatch corresponds to 96.7% identity, below the default `--min-perc-id 97`. Example for 30 bp reads:
+
+```
+python mTRAc/mtrac.py align -f sample.1.fq.gz -r sample.2.fq.gz -db MG1655 -o sample.mtrac -t 4 \
+    --min-length 25 --bwa-min-score 20
+```
+
+Add `--min-perc-id 96` to also keep 30 bp alignments with one mismatch.
 
 Example: Quantifying 129 MGs from of `Arectalis` using the dataset `STAU23-2_Ere_Glu_5_9_37_Exp_3_ISOG`.
 
